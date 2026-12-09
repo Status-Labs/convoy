@@ -16,6 +16,7 @@ import {
 } from "@convoy/core";
 import { streamMetrics, vmInfo } from "../ssh";
 import { Key } from "./ui";
+import { CLI } from "../install";
 
 // About a minute and a half of history at one sample every 2s.
 const HISTORY = 48;
@@ -118,7 +119,7 @@ export function Detail({ vm, providerLabel, now, onBack, onConnect, onTmux, onSi
           {vm.project ? ` · project ${vm.project}` : ""}
           {spec?.image ? ` · ${spec.image}` : ""}
         </Field>
-        <Field label="Address">{ip ? `${ip} · pnpm cli ssh ${vm.name}` : "—"}</Field>
+        <Field label="Address">{ip ? `${ip} · ${CLI} ssh ${vm.name}` : "—"}</Field>
         <Field label="Created">
           {new Date(vm.createdAt).toLocaleString()}
         </Field>
@@ -198,7 +199,7 @@ function InfoSection({ info }: { info: Loadable<VmInfo> }) {
           <Text dimColor>not signed in (GITHUB_TOKEN in .env, or l to sign in)</Text>
         )}
       </Field>
-      <Field label="Commits">{identity ? `by ${identity}` : <Text dimColor>none (add GITHUB_TOKEN to .env, then pnpm cli keys)</Text>}</Field>
+      <Field label="Commits">{identity ? `by ${identity}` : <Text dimColor>none (add GITHUB_TOKEN to .env, then {CLI} keys)</Text>}</Field>
       <Field label="Repos">{repos.length > 0 ? repos.map((r) => `~/${r}`).join("  ") : <Text dimColor>none cloned</Text>}</Field>
       <Field label="Extras">
         {[

@@ -328,7 +328,7 @@ export class AwsProvider implements VmProvider {
 
   private async assertSizeOffered(region: string, size: string): Promise<void> {
     if ((await this.offeredSizes(region, [size])).length > 0) return;
-    throw new Error(`${size} isn't offered in ${region}. Run \`pnpm cli --provider aws sizes --region ${region}\`.`);
+    throw new Error(`${size} isn't offered in ${region}. Run \`convoy --provider aws sizes --region ${region}\`.`);
   }
 
   private async resolveImage(region: string, image: string): Promise<{ id: string; rootDevice: string }> {

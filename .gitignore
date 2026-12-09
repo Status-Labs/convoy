@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# Copied in when packing the npm package
+apps/cli/README.md
+apps/cli/LICENSE
 .next/
 *.tsbuildinfo
 

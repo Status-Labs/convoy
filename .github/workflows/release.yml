@@ -1,0 +1,34 @@
+name: Release
+
+# Publishes @status-labs/convoy to npm when a version tag (v0.2.0) is pushed.
+# Uses npm trusted publishing, so there's no npm token in the repo: see
+# docs/releasing.md.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing and provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@latest # trusted publishing needs npm 11.5+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - name: Tag matches the package version
+        run: |
+          version=$(node -p 'require("./apps/cli/package.json").version')
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME doesn't match version $version in apps/cli/package.json"; exit 1; }
+      - run: pnpm --filter @status-labs/convoy exec pnpm pack --pack-destination "$RUNNER_TEMP"
+      - run: npm publish "$RUNNER_TEMP"/status-labs-convoy-*.tgz --provenance --access public

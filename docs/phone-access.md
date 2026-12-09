@@ -19,13 +19,13 @@
 In the TUI, tick **Tailscale** at the tools step (below the agent tools). On the command line:
 
 ```sh
-pnpm cli create --tailscale
+convoy create --tailscale
 ```
 
 - **With `TAILSCALE_AUTH_KEY`**, the VM joins your tailnet as soon as setup finishes, named after the VM.
-- **Without it**, press `l` on the VM (or `pnpm cli login <vm>`) and open the Tailscale link it shows to add the VM to your tailnet.
+- **Without it**, press `l` on the VM (or `convoy login <vm>`) and open the Tailscale link it shows to add the VM to your tailnet.
 
-To add a VM that already exists: `pnpm cli tailscale <vm>`. It installs Tailscale if needed.
+To add a VM that already exists: `convoy tailscale <vm>`. It installs Tailscale if needed.
 
 ## Connect from your phone
 

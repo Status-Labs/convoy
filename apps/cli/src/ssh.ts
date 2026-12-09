@@ -28,6 +28,7 @@ import {
   type RepoRef,
 } from "@convoy/core";
 import { CONFIG_DIR, configDir } from "./config-dir";
+import { CLI } from "./install";
 
 // VMs get recycled IPs, so keep their host keys out of ~/.ssh/known_hosts.
 const KNOWN_HOSTS = join(CONFIG_DIR, "known_hosts");
@@ -243,8 +244,8 @@ export async function openDesktopTunnel(ip: string): Promise<DesktopTunnel> {
 export async function serveDesktopToTailnet(ip: string): Promise<string> {
   const { code, stdout, stderr } = await runScript(ip, DESKTOP_PHONE_SCRIPT, { timeoutMs: 90_000 });
   if (code === 0 && stdout) return stdout.split("\n").at(-1)!;
-  if (code === 3) throw new Error("this VM has no desktop. Add one with: pnpm cli desktop <vm> --install");
-  if (code === 4) throw new Error("this VM isn't on your tailnet. Add it with: pnpm cli tailscale <vm>");
+  if (code === 3) throw new Error(`this VM has no desktop. Add one with: ${CLI} desktop <vm> --install`);
+  if (code === 4) throw new Error(`this VM isn't on your tailnet. Add it with: ${CLI} tailscale <vm>`);
   if (code === 5) {
     throw new Error(
       "HTTPS is off in your tailnet. Turn on HTTPS Certificates at https://login.tailscale.com/admin/dns, then retry",

@@ -9,7 +9,7 @@ Snapshots are DigitalOcean only for now. (Sleeping a VM also uses a snapshot, bu
 In the TUI, select a running VM and press `b`, or:
 
 ```sh
-pnpm cli snapshot <vm>
+convoy snapshot <vm>
 ```
 
 The VM shuts down while its disk is copied, then starts again: a few minutes offline, depending on how much is on the disk. Shutting down first makes sure nothing is half-written. `--live` skips the shutdown, which is faster but can catch files mid-write (a running `npm install`, say).
@@ -21,8 +21,8 @@ Snapshots are named `<vm>-<date>-<time>` and remember the VM's size, region and 
 In the TUI, press `tab` to see your snapshots, select one and press enter. Or:
 
 ```sh
-pnpm cli create --snapshot <snapshot>                       # same size and region
-pnpm cli --project my-app create --snapshot <snapshot> --size s-4vcpu-8gb
+convoy create --snapshot <snapshot>                       # same size and region
+convoy --project my-app create --snapshot <snapshot> --size s-4vcpu-8gb
 ```
 
 A copy goes into the current project (in the TUI) or `--project`, else the snapshot's project. It gets the project's repos that aren't already on the disk, your GitHub token and commit identity, and joins your tailnet if the snapshot has Tailscale.
@@ -40,8 +40,8 @@ A copy can use a bigger size than the original, but not one with a smaller disk.
 ## List and delete
 
 ```sh
-pnpm cli snapshots
-pnpm cli snapshot-delete <snapshot>
+convoy snapshots
+convoy snapshot-delete <snapshot>
 ```
 
 In the TUI's Snapshots view, `d` deletes. Deleting a snapshot doesn't affect VMs launched from it.

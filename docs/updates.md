@@ -7,7 +7,7 @@ Convoy keeps improving what it puts on VMs: security fixes to the baseline, a ne
 Each VM records the version of Convoy's setup it has (`/etc/convoy/version`). The CLI compares that with its own:
 
 - **TUI:** the VM list shows `↑ update`, or `↑ security` in red. The inspector shows the VM's setup version, and the message line tells you the first time a VM is behind. Versions are read over SSH every 10 minutes while the TUI is open.
-- **CLI:** `pnpm cli update` lists every running VM and whether it's up to date. `wake` and `create --snapshot` say so when the VM they bring up is behind.
+- **CLI:** `convoy update` lists every running VM and whether it's up to date. `wake` and `create --snapshot` say so when the VM they bring up is behind.
 
 A VM launched before versions existed shows as setup v0.
 
@@ -16,10 +16,10 @@ A VM launched before versions existed shows as setup v0.
 Press `u` on the VM in the TUI, or:
 
 ```sh
-pnpm cli update <vm>          # one VM
-pnpm cli update --all         # every running VM that's behind
-pnpm cli update <vm> --force  # run it even if it's current, to repair a drifted setup
-pnpm cli update <vm> --reboot # reboot afterwards if updates need it
+convoy update <vm>          # one VM
+convoy update --all         # every running VM that's behind
+convoy update <vm> --force  # run it even if it's current, to repair a drifted setup
+convoy update <vm> --reboot # reboot afterwards if updates need it
 ```
 
 An update sends this Convoy's setup files to the VM over SSH and runs `converge.sh` as root. That script:
@@ -30,7 +30,7 @@ An update sends this Convoy's setup files to the VM over SSH and runs `converge.
 
 Agents, tmux sessions and SSH connections keep running. Nothing reboots on its own. If the VM needs a reboot (usually for a kernel update), the TUI and `update` say so, and you choose when with `--reboot`.
 
-The update carries no secrets: API keys and tokens are untouched. Re-apply them with `pnpm cli keys <vm>` as before.
+The update carries no secrets: API keys and tokens are untouched. Re-apply them with `convoy keys <vm>` as before.
 
 Updating takes a few minutes, mostly reinstalling agent tools. Running it twice in a row is safe.
 

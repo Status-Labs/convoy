@@ -1,24 +1,60 @@
 {
-  "name": "@convoy/cli",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@status-labs/convoy",
+  "version": "0.1.0",
+  "description": "Launch isolated cloud VMs preloaded with AI agent tools, with one command",
   "license": "Apache-2.0",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Status-Labs/convoy.git"
+  },
+  "homepage": "https://github.com/Status-Labs/convoy#readme",
+  "bugs": "https://github.com/Status-Labs/convoy/issues",
+  "keywords": [
+    "ai-agents",
+    "claude-code",
+    "codex",
+    "cloud",
+    "vm",
+    "digitalocean",
+    "aws",
+    "cli",
+    "tui"
+  ],
+  "bin": {
+    "convoy": "dist/convoy.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "start": "tsx src/index.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "build": "tsx scripts/build.ts",
+    "prepack": "pnpm build && cp ../../README.md ../../LICENSE .",
+    "postpack": "rm -f README.md LICENSE"
   },
   "dependencies": {
-    "@convoy/core": "workspace:*",
+    "@aws-sdk/client-ec2": "^3.1161.0",
+    "@aws-sdk/client-pricing": "^3.1161.0",
     "@inkjs/ui": "^2.0.0",
     "commander": "^15.0.0",
     "ink": "^8.0.0",
     "qrcode": "1.5.4",
-    "react": "^19.3.1"
+    "react": "^19.3.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
+    "@convoy/core": "workspace:*",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15"
   }
 }

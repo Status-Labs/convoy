@@ -7,7 +7,7 @@ MCP_TASKS_URL=https://tasks.example.com/mcp
 MCP_TASKS_TOKEN=...        # optional bearer token
 ```
 
-Each `MCP_<NAME>_URL` is added to Claude Code and Codex for the `agent` user as `<name>` (lowercase, `_` becomes `-`), when a VM is launched in either sign-in mode. After changing `.env`, run `pnpm cli keys <vm>`: servers you removed from `.env` are removed from the VM too.
+Each `MCP_<NAME>_URL` is added to Claude Code and Codex for the `agent` user as `<name>` (lowercase, `_` becomes `-`), when a VM is launched in either sign-in mode. After changing `.env`, run `convoy keys <vm>`: servers you removed from `.env` are removed from the VM too.
 
 Only Streamable HTTP servers are supported. The server has to be reachable from the VM: on the internet, or on your tailnet if the VM joined it.
 

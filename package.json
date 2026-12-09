@@ -8,9 +8,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "cli": "pnpm --silent --filter @convoy/cli start",
+    "cli": "pnpm --silent --filter @status-labs/convoy start",
     "typecheck": "pnpm -r typecheck",
-    "env:sync": "pnpm --silent --filter @convoy/cli exec tsx scripts/sync-env.ts"
+    "env:sync": "pnpm --silent --filter @status-labs/convoy exec tsx scripts/sync-env.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

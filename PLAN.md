@@ -103,7 +103,7 @@ Billing, teams, multiple VMs per user, VM sizes, region choice, browser terminal
 ## 6. Build order
 
 ### Stage 1: CLI (done, still growing)
-An interactive TUI (`pnpm cli`) for day-to-day use, plus plain subcommands for scripting. See the README for what it does. Shipped so far: launch on several clouds at once, projects with repos to clone, live metrics, sleep/wake and auto-sleep, snapshots, DigitalOcean backups, sign-in with plans or API keys, GitHub access with a private commit identity, MCP servers from `.env`, Tailscale, a desktop, port forwarding, and updating VMs in place.
+An interactive TUI (`convoy`) for day-to-day use, plus plain subcommands for scripting. See the README for what it does. Shipped so far: launch on several clouds at once, projects with repos to clone, live metrics, sleep/wake and auto-sleep, snapshots, DigitalOcean backups, sign-in with plans or API keys, GitHub access with a private commit identity, MCP servers from `.env`, Tailscale, a desktop, port forwarding, and updating VMs in place.
 
 Open items from earlier plans live in [docs/plans/](docs/plans/).
 

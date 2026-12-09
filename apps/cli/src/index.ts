@@ -2,7 +2,6 @@ import { Command } from "commander";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
-import { fileURLToPath } from "node:url";
 import {
   ALL_TOOL_IDS,
   DESKTOP_USER,
@@ -61,9 +60,11 @@ import {
   waitForCloudInit,
 } from "./ssh";
 import { runTui } from "./tui/run";
+import { syncEnvFile } from "./env-file";
+import { CLI, ENV_EXAMPLE_PATH, ENV_PATH, FROM_SOURCE, VERSION } from "./install";
 
-const repoRootEnv = fileURLToPath(new URL("../../../.env", import.meta.url));
-for (const path of [".env", repoRootEnv]) {
+// In a checkout, a .env in the current folder wins over the one at the repo root.
+for (const path of FROM_SOURCE ? [".env", ENV_PATH] : [ENV_PATH]) {
   if (existsSync(path)) {
     process.loadEnvFile(path);
     break;
@@ -116,7 +117,7 @@ async function vmIp(idOrName: string): Promise<{ name: string; ip: string }> {
 async function printUpdateHint(name: string, ip: string): Promise<void> {
   try {
     const message = updateMessage(name, updateStatus((await checkUpdate(ip)).version));
-    if (message) console.log(`${message} Run: pnpm cli update ${name}`);
+    if (message) console.log(`${message} Run: ${CLI} update ${name}`);
   } catch {
     // The VM answered setup checks a moment ago; a hint isn't worth an error.
   }
@@ -125,6 +126,7 @@ async function printUpdateHint(name: string, ip: string): Promise<void> {
 const program = new Command()
   .name("convoy")
   .description("Launch isolated cloud VMs for running AI agent tools")
+  .version(VERSION)
   .option(
     "-p, --provider <name>",
     `cloud to launch on or list regions/sizes for: ${PROVIDERS.map((p) => p.name).join(", ")} (default: PROVIDER in .env)`,
@@ -139,6 +141,14 @@ const program = new Command()
   .action(async () => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) return program.help();
     await runTui(expandHome(defaultSshKey));
+  });
+
+program
+  .command("init")
+  .description(`Create your settings file (${ENV_PATH}), or add new settings to it, keeping yours`)
+  .option("--dry-run", "show what would change")
+  .action((opts) => {
+    for (const line of syncEnvFile(ENV_PATH, ENV_EXAMPLE_PATH, { dryRun: opts.dryRun })) console.log(line);
   });
 
 program
@@ -210,11 +220,11 @@ program
     if (keys.github) console.log("  git signed in to GitHub with GITHUB_TOKEN");
     for (const c of cloned.filter((c) => c.status !== "fail")) console.log(`  cloned ${c.repo}${c.status === "skip" ? " (already there)" : ""}`);
     for (const problem of problems) console.warn(`  ✗ ${problem}`);
-    console.log(`Ready. Connect with:\n  pnpm cli ssh ${vm.name}\n  ${sshCommand(vm.publicIp!)}`);
+    console.log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}\n  ${sshCommand(vm.publicIp!)}`);
     if (tailnetName) console.log(`From your phone (Tailscale app + an SSH app):\n  ssh agent@${tailnetName}`);
-    if (opts.desktop) console.log(`Open the desktop with:\n  pnpm cli desktop ${vm.name}${tailnetName ? ` (add --phone for your phone)` : ""}`);
+    if (opts.desktop) console.log(`Open the desktop with:\n  ${CLI} desktop ${vm.name}${tailnetName ? ` (add --phone for your phone)` : ""}`);
     if (mode === "subscription" || (opts.tailscale && !keys.tailscale)) {
-      console.log(`Sign in ${opts.tailscale && !keys.tailscale ? "agent tools and Tailscale" : "agent tools"} with:\n  pnpm cli login ${vm.name}`);
+      console.log(`Sign in ${opts.tailscale && !keys.tailscale ? "agent tools and Tailscale" : "agent tools"} with:\n  ${CLI} login ${vm.name}`);
     }
   });
 
@@ -248,7 +258,7 @@ async function createFromSnapshot(
   });
   for (const c of cloned.filter((c) => c.status === "ok")) console.log(`  cloned ${c.repo}`);
   for (const problem of problems) console.warn(`  ✗ ${problem}`);
-  console.log(`Ready. Connect with:\n  pnpm cli ssh ${vm.name}`);
+  console.log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}`);
   if (tailnetName) console.log(`From your phone: ssh agent@${tailnetName}`);
   await printUpdateHint(vm.name, vm.publicIp!);
 }
@@ -326,7 +336,7 @@ program
     if (result?.status === "skip") return console.log(`~/${dir ?? parseRepo(repo).name} already exists on ${name}; left it alone.`);
     const hint = agentKeysFromEnv().github
       ? "Check that GITHUB_TOKEN can read it."
-      : `For private repos, add GITHUB_TOKEN to .env and run: pnpm cli keys ${name}`;
+      : `For private repos, add GITHUB_TOKEN to .env and run: ${CLI} keys ${name}`;
     throw new Error(`couldn't clone ${result?.repo ?? repo}: ${result?.reason ?? "unknown error"}. ${hint}`);
   });
 
@@ -337,16 +347,16 @@ program
     assertProjectName(project);
     const repos = loadProjectRepos(project);
     if (action === undefined) {
-      if (repos.length === 0) return console.log(`${project} has no repos. Add one with: pnpm cli repos ${project} add owner/repo`);
+      if (repos.length === 0) return console.log(`${project} has no repos. Add one with: ${CLI} repos ${project} add owner/repo`);
       return repos.forEach((r) => console.log(r));
     }
     if (action !== "add" && action !== "remove") throw new Error(`Unknown action "${action}": use add or remove.`);
-    if (!repo) throw new Error(`Which repo? pnpm cli repos ${project} ${action} owner/repo`);
+    if (!repo) throw new Error(`Which repo? ${CLI} repos ${project} ${action} owner/repo`);
     const slug = repoSlug(parseRepo(repo));
     if (action === "add") {
       if (repos.includes(slug)) return console.log(`${slug} is already in ${project}.`);
       saveProjectRepos(project, [...repos, slug]);
-      return console.log(`Added ${slug} to ${project}. VMs launched into ${project} will clone it; for existing ones: pnpm cli clone <vm> ${slug}`);
+      return console.log(`Added ${slug} to ${project}. VMs launched into ${project} will clone it; for existing ones: ${CLI} clone <vm> ${slug}`);
     }
     if (!repos.includes(slug)) throw new Error(`${slug} isn't in ${project}.`);
     saveProjectRepos(project, repos.filter((r) => r !== slug));
@@ -360,7 +370,7 @@ program
     const { name, ip } = await vmIp(idOrName);
     const authKey = agentKeysFromEnv().tailscale;
     if (!authKey) {
-      throw new Error(`No TAILSCALE_AUTH_KEY in .env (see .env.example). Or sign in on the VM: pnpm cli ssh ${name}, then sudo tailscale up --ssh`);
+      throw new Error(`No TAILSCALE_AUTH_KEY in .env (see .env.example). Or sign in on the VM: ${CLI} ssh ${name}, then sudo tailscale up --ssh`);
     }
     const tailnetName = await joinTailnet(ip, authKey, name);
     console.log(`${name} is on your tailnet. From your phone (Tailscale app + an SSH app):\n  ssh agent@${tailnetName}`);
@@ -379,7 +389,7 @@ program
     if (opts.uninstall) {
       console.log(`Removing the desktop from ${name}...`);
       await uninstallDesktop(ip);
-      return console.log(`Removed. Add it back with: pnpm cli desktop ${name} --install`);
+      return console.log(`Removed. Add it back with: ${CLI} desktop ${name} --install`);
     }
     if (opts.install) {
       console.log(`Installing the desktop on ${name}...`);
@@ -391,14 +401,14 @@ program
       return console.log(`${name}'s desktop is no longer served to your tailnet.`);
     }
     const password = await desktopPassword(ip);
-    if (!password) throw new Error(`${name} has no desktop. Add one with: pnpm cli desktop ${name} --install`);
+    if (!password) throw new Error(`${name} has no desktop. Add one with: ${CLI} desktop ${name} --install`);
     const login = `  user: ${DESKTOP_USER}\n  password: ${password}`;
 
     if (opts.phone) {
       const url = await serveDesktopToTailnet(ip);
       console.log(await QRCode.toString(url, { type: "terminal", small: true }));
       console.log(`On your phone (Tailscale app connected), scan the code or open:\n  ${url}\n${login}`);
-      console.log(`Only devices on your tailnet can open it. Stop with: pnpm cli desktop ${name} --phone-off`);
+      console.log(`Only devices on your tailnet can open it. Stop with: ${CLI} desktop ${name} --phone-off`);
       return;
     }
 
@@ -442,7 +452,7 @@ program
     if (outdated.length === 0) return console.log(`All checked VMs are on setup v${SETUP_VERSION} or newer.`);
     const notes = [...new Set(outdated.flatMap((c) => c.status!.notes))];
     console.log(`\nWhat's new:\n${notes.map((n) => `  - ${n}`).join("\n")}`);
-    if (!opts.all) return console.log(`\nUpdate one with: pnpm cli update <vm>, or all with: pnpm cli update --all`);
+    if (!opts.all) return console.log(`\nUpdate one with: ${CLI} update <vm>, or all with: ${CLI} update --all`);
     let failed = 0;
     for (const { vm } of outdated) {
       console.log(`\n== ${vm.name}`);
@@ -466,7 +476,7 @@ async function updateOne(idOrName: string, opts: { force?: boolean; reboot?: boo
     for (const note of status.notes) console.log(`  - ${note}`);
     const code = await updateVm(ip);
     if (code !== 0) {
-      console.error(`Update failed on ${name} (exit ${code}). It's safe to run again: pnpm cli update ${name} --force`);
+      console.error(`Update failed on ${name} (exit ${code}). It's safe to run again: ${CLI} update ${name} --force`);
       process.exitCode = 1;
       return false;
     }
@@ -475,7 +485,7 @@ async function updateOne(idOrName: string, opts: { force?: boolean; reboot?: boo
   const { rebootRequired } = await checkUpdate(ip);
   if (!rebootRequired) return true;
   if (!opts.reboot) {
-    console.log(`${name} needs a reboot to finish installing updates. When nothing's running: pnpm cli update ${name} --reboot`);
+    console.log(`${name} needs a reboot to finish installing updates. When nothing's running: ${CLI} update ${name} --reboot`);
     return true;
   }
   console.log(`Rebooting ${name}...`);
@@ -502,7 +512,7 @@ program
     if (!opts.yes && !(await confirm(`Put ${vm.name} to sleep?`))) return console.log("Cancelled.");
     await cloud.vms.sleep(vm, (step) => console.log(`  ${step}...`));
     if (vm.publicIp) forgetHostKey(vm.publicIp);
-    console.log(`${vm.name} is asleep. Wake it with: pnpm cli wake ${vm.name}`);
+    console.log(`${vm.name} is asleep. Wake it with: ${CLI} wake ${vm.name}`);
   });
 
 program
@@ -516,7 +526,7 @@ program
     forgetHostKey(woken.publicIp!);
     console.log(`  public IP: ${woken.publicIp}`);
     await waitForCloudInit(woken.publicIp!);
-    console.log(`Ready. Connect with: pnpm cli ssh ${vm.name}`);
+    console.log(`Ready. Connect with: ${CLI} ssh ${vm.name}`);
     await printUpdateHint(vm.name, woken.publicIp!);
   });
 
@@ -529,7 +539,7 @@ program
   .action(async (vmArg: string | undefined, after: string | undefined) => {
     if (vmArg === undefined) {
       const settings = Object.entries(loadAutosleep());
-      if (settings.length === 0) return console.log(`No VMs auto-sleep. Turn it on with: pnpm cli autosleep <vm> ${DEFAULT_AUTOSLEEP_MINUTES}m`);
+      if (settings.length === 0) return console.log(`No VMs auto-sleep. Turn it on with: ${CLI} autosleep <vm> ${DEFAULT_AUTOSLEEP_MINUTES}m`);
       for (const [name, minutes] of settings) console.log(`${name.padEnd(24)} after ${formatMinutes(minutes)} idle`);
       return;
     }
@@ -541,7 +551,7 @@ program
     if (minutes === null) return console.log(`${vm.name} won't auto-sleep.`);
     console.log(
       `${vm.name} sleeps after ${formatMinutes(minutes)} idle: no SSH session, desktop viewer, agent tool, ` +
-        "program in tmux or busy CPU. This runs while the TUI is open, or keep `pnpm cli autosleep watch` running.",
+        `program in tmux or busy CPU. This runs while the TUI is open, or keep \`${CLI} autosleep watch\` running.`,
     );
   });
 
@@ -556,7 +566,7 @@ async function watchAutosleep(): Promise<void> {
       case "sleeping":
         return console.log(`${time} ${event.vm}: idle long enough, putting it to sleep`);
       case "slept":
-        return console.log(`${time} ${event.vm}: asleep. Wake it with: pnpm cli wake ${event.vm}`);
+        return console.log(`${time} ${event.vm}: asleep. Wake it with: ${CLI} wake ${event.vm}`);
       case "error":
         return console.warn(`${time} ${event.vm}: ${event.message}`);
     }
@@ -564,7 +574,7 @@ async function watchAutosleep(): Promise<void> {
   console.log(`Watching for idle VMs every ${IDLE_CHECK_MS / 60_000} minutes. Press Ctrl+C to stop.`);
   for (;;) {
     const limits = loadAutosleep();
-    if (Object.keys(limits).length === 0) console.log("No VMs have auto-sleep on (pnpm cli autosleep <vm> 30m).");
+    if (Object.keys(limits).length === 0) console.log(`No VMs have auto-sleep on (${CLI} autosleep <vm> 30m).`);
     else await sleeper.check((await fleet().listVms()).vms, limits);
     await new Promise((resolve) => setTimeout(resolve, IDLE_CHECK_MS));
   }
@@ -588,7 +598,7 @@ program
       console.log("  waiting for it to come back...");
       await waitForCloudInit(vm.publicIp);
     }
-    console.log(`Saved ${snapshot.name} (${snapshot.sizeGb} GB). Launch a copy with:\n  pnpm cli create --snapshot ${snapshot.name}`);
+    console.log(`Saved ${snapshot.name} (${snapshot.sizeGb} GB). Launch a copy with:\n  ${CLI} create --snapshot ${snapshot.name}`);
   });
 
 program
@@ -598,7 +608,7 @@ program
     const { snapshots, errors } = await fleet().listSnapshots();
     for (const { provider, message } of errors) console.error(`Couldn't list ${provider} snapshots: ${message}`);
     const shown = selectedProject ? snapshots.filter((s) => s.project === selectedProject || s.untagged) : snapshots;
-    if (shown.length === 0) return console.log("No snapshots. Take one with: pnpm cli snapshot <vm>");
+    if (shown.length === 0) return console.log(`No snapshots. Take one with: ${CLI} snapshot <vm>`);
     console.table(
       shown.map((s) => ({
         name: s.name,
@@ -679,7 +689,7 @@ program
         `WARNING: this makes port ${p} on ${name} (${ip}) reachable by anyone on the internet.`,
         "Automated scanners find open ports within minutes. Only expose services that require",
         "authentication, and close the port again with `convoy unexpose` when done.",
-        `If you only need to reach it yourself, use instead:  pnpm cli forward ${name} ${p}`,
+        `If you only need to reach it yourself, use instead:  ${CLI} forward ${name} ${p}`,
         "",
       ].join("\n"),
     );
@@ -714,7 +724,7 @@ program
     const counts = new Map<string, number>();
     for (const name of loadProjectPrefs().projects) counts.set(name, 0);
     for (const vm of vms) counts.set(vm.project ?? "(no project)", (counts.get(vm.project ?? "(no project)") ?? 0) + 1);
-    if (counts.size === 0) return console.log("No agent VMs. Launch into a project with: pnpm cli --project <name> create");
+    if (counts.size === 0) return console.log(`No agent VMs. Launch into a project with: ${CLI} --project <name> create`);
     for (const [name, count] of [...counts].sort()) {
       const repos = loadProjectRepos(name === "(no project)" ? null : name);
       const reposText = repos.length > 0 ? `   repos: ${repos.join(", ")}` : "";

@@ -6,9 +6,9 @@ The desktop listens on the VM's localhost only. You reach it through an SSH tunn
 
 ## Add a desktop
 
-- **New VM:** tick **Desktop** at the tools step in the TUI, or `pnpm cli create --desktop`. Setup takes a minute or two longer.
-- **Existing VM:** `pnpm cli desktop <vm> --install`.
-- **Remove it** to free RAM and disk: `pnpm cli desktop <vm> --uninstall` (removes KasmVNC, XFCE and Firefox, and stops serving it to your tailnet).
+- **New VM:** tick **Desktop** at the tools step in the TUI, or `convoy create --desktop`. Setup takes a minute or two longer.
+- **Existing VM:** `convoy desktop <vm> --install`.
+- **Remove it** to free RAM and disk: `convoy desktop <vm> --uninstall` (removes KasmVNC, XFCE and Firefox, and stops serving it to your tailnet).
 
 Pick a size with at least **4 GB of RAM** (`s-2vcpu-4gb` on DigitalOcean). In testing, the desktop with Firefox open used about 1.1 GB, and agent browsers need room on top of that.
 
@@ -17,7 +17,7 @@ Pick a size with at least **4 GB of RAM** (`s-2vcpu-4gb` on DigitalOcean). In te
 Select the VM in the TUI and press `g`, or run:
 
 ```sh
-pnpm cli desktop <vm>
+convoy desktop <vm>
 ```
 
 This opens an SSH tunnel, opens `http://localhost:8444` in your browser and prints the user name (`agent`) and the VM's desktop password. Sign in with those; your browser can save them. Press enter in the TUI (or Ctrl+C on the command line) to close the tunnel.
@@ -27,7 +27,7 @@ This opens an SSH tunnel, opens `http://localhost:8444` in your browser and prin
 The VM needs to be on your tailnet (see [phone-access.md](phone-access.md)), and your tailnet needs HTTPS certificates turned on: [DNS settings](https://login.tailscale.com/admin/dns) → **HTTPS Certificates** → Enable. That's a one-time switch.
 
 ```sh
-pnpm cli desktop <vm> --phone
+convoy desktop <vm> --phone
 ```
 
 This serves the desktop to your tailnet at `https://<vm-name>.<your-tailnet>.ts.net` with a real certificate, and prints a QR code. With the Tailscale app connected, scan it with your phone's camera, sign in, and use the desktop by touch. KasmVNC's side menu has an on-screen keyboard and clipboard.
@@ -35,7 +35,7 @@ This serves the desktop to your tailnet at `https://<vm-name>.<your-tailnet>.ts.
 It stays served until you stop it (it also survives reboots):
 
 ```sh
-pnpm cli desktop <vm> --phone-off
+convoy desktop <vm> --phone-off
 ```
 
 ## What's on the VM
@@ -56,5 +56,5 @@ pnpm cli desktop <vm> --phone-off
 ## Troubleshooting
 
 - **"has no desktop"**: the VM was launched without one. Add it with `--install`.
-- **"Failed to connect to server"** in the page: the desktop service isn't running. `pnpm cli ssh <vm>`, then `sudo systemctl status convoy-desktop` and `sudo journalctl -u convoy-desktop`.
+- **"Failed to connect to server"** in the page: the desktop service isn't running. `convoy ssh <vm>`, then `sudo systemctl status convoy-desktop` and `sudo journalctl -u convoy-desktop`.
 - **`--phone` says HTTPS is off**: turn on HTTPS Certificates in your tailnet's DNS settings (above).

@@ -5,14 +5,14 @@ When you launch VMs, you choose how their agent tools sign in:
 | | Sign in yourself (default) | API keys from .env |
 | :- | :- | :- |
 | For | Using your Claude or ChatGPT plan on a few VMs | Swarms: many VMs, unattended agents |
-| How | Press `l` on the VM in the TUI (or `pnpm cli login <vm>`) and finish each tool's own login in your browser | Keys are installed on boot; tools work immediately |
+| How | Press `l` on the VM in the TUI (or `convoy login <vm>`) and finish each tool's own login in your browser | Keys are installed on boot; tools work immediately |
 | Billing | Your plan's usage limits | Per-token API billing |
 
 Subscription logins are never copied between machines: each VM signs in through Anthropic's and OpenAI's own login flows. That keeps Convoy within each vendor's terms and guidance (details below).
 
 ## Sign in yourself
 
-After the VM is ready, select it in the TUI and press `l`, or run `pnpm cli login <vm>`. This opens a terminal on the VM that runs, for each installed tool that isn't signed in yet:
+After the VM is ready, select it in the TUI and press `l`, or run `convoy login <vm>`. This opens a terminal on the VM that runs, for each installed tool that isn't signed in yet:
 
 - **Claude Code**: `claude auth login`. Open the link in your browser, sign in, and paste the code back if asked.
 - **Codex**: `codex login --device-auth`. Open the link on any device and enter the code. Device code login must first be turned on in your ChatGPT security settings.
@@ -29,10 +29,10 @@ ANTHROPIC_API_KEY=sk-ant-...   # from https://platform.claude.com
 OPENAI_API_KEY=sk-...          # from https://platform.openai.com
 ```
 
-Then choose **API keys from .env** at the sign-in step (`pnpm cli create --api-keys` on the command line). New VMs get the keys automatically after setup finishes. To apply keys to a VM that already exists, or after changing a key:
+Then choose **API keys from .env** at the sign-in step (`convoy create --api-keys` on the command line). New VMs get the keys automatically after setup finishes. To apply keys to a VM that already exists, or after changing a key:
 
 ```sh
-pnpm cli keys <vm>
+convoy keys <vm>
 ```
 
 | Tool | With a key | Without a key |
