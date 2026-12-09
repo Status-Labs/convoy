@@ -3,11 +3,11 @@
 Launch isolated cloud VMs, preloaded with AI agent tools (Claude Code, Codex CLI), with one command.
 Supports DigitalOcean and AWS EC2 (untested against a real account yet), side by side. See [PLAN.md](PLAN.md) for where this is going.
 
-> Early prototype (Stage 1: CLI). Not ready for use yet.
+> **Early, and looking for feedback.** Convoy is used day to day on DigitalOcean. AWS support is written but hasn't been tried on a real account yet. Expect rough edges and breaking changes. If it's useful to you, or you'd like to help build it, say hello in [Discussions](https://github.com/Status-Labs/convoy/discussions) or open an issue.
 
 ## Quick start (CLI)
 
-Requires Node.js 22+, pnpm, and an account with at least one provider: a DigitalOcean API token or AWS credentials.
+Requires Node.js 22+, pnpm (`corepack enable` sets it up), and an account with at least one provider: a DigitalOcean API token or AWS credentials.
 
 ```sh
 pnpm install
@@ -118,6 +118,10 @@ More detail, including troubleshooting: [docs/port-forwarding.md](docs/port-forw
 
 - `packages/core`: provider-independent VM logic, the tool catalog (`src/tools.ts`), the VM setup scripts (`src/vm-setup/`), one module per cloud provider (`src/providers/`; add a provider by writing a `ProviderDefinition` and listing it in `providers/index.ts`), and the VM setup script (cloud-init), shared by the CLI and the future web app
 - `apps/cli`: the `convoy` TUI and CLI (Ink + commander)
+
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## License
 

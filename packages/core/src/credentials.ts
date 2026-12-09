@@ -34,10 +34,10 @@ export interface AgentKeys {
 
 /** A Streamable HTTP MCP server registered with Claude Code and Codex on VMs. */
 export interface McpServer {
-  /** Lowercase name tools know it by, e.g. "shyup" from MCP_SHYUP_URL. */
+  /** Lowercase name tools know it by, e.g. "tasks" from MCP_TASKS_URL. */
   name: string;
   url: string;
-  /** Environment variable on the VM holding the bearer token, e.g. MCP_SHYUP_TOKEN. */
+  /** Environment variable on the VM holding the bearer token, e.g. MCP_TASKS_TOKEN. */
   tokenVar?: string;
   token?: string;
 }
