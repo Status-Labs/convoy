@@ -25,15 +25,6 @@ Installed, Convoy reads its settings from `~/.config/convoy/.env`. In a checkout
 
 The [release workflow](../.github/workflows/release.yml) checks that the tag matches the version, typechecks, packs and publishes with provenance. It uses npm trusted publishing, so no npm token is stored in the repo.
 
-## First publish (once)
+## Trusted publishing
 
-npm needs the package to exist before trusted publishing can be turned on for it, so the first version goes up by hand, from an npm account that's an owner of the `status-labs` org:
-
-```sh
-npm login
-cd apps/cli
-pnpm pack
-npm publish status-labs-convoy-0.1.0.tgz --access public
-```
-
-Then on npmjs.com, open the package's **Settings → Trusted publishing**, choose GitHub Actions, and enter organization `Status-Labs`, repository `convoy` and workflow `release.yml`. Every later release goes through the workflow.
+The package's npm settings (**Settings → Trusted publishing**) trust GitHub Actions in `Status-Labs/convoy`, workflow `release.yml`. That's what lets the workflow publish without a token. npm marks a new trusted-publisher setup as pending until a publish goes through it, so the first release after setting it up should be a tagged one, not a manual `npm publish`.
