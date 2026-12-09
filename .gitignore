@@ -3,6 +3,7 @@ dist/
 # Copied in when packing the npm package
 apps/cli/README.md
 apps/cli/LICENSE
+*.tgz
 .next/
 *.tsbuildinfo
 
