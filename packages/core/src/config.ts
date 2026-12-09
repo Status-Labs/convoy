@@ -27,7 +27,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
   const enabled = PROVIDERS.filter((p) => p.isEnabled(env));
   if (enabled.length === 0) {
     const hints = PROVIDERS.map((p) => `  ${p.label}: ${p.setupHint}`).join("\n");
-    throw new Error(`No cloud provider is set up. Copy .env.example to .env and turn one on:\n${hints}`);
+    throw new Error(`No cloud provider is set up. Run "convoy init" to create your settings file, then turn one on:\n${hints}`);
   }
 
   const clouds = enabled.map((p) => ({ name: p.name, label: p.label, ...p.fromEnv(env) }));

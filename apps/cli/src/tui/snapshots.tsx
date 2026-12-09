@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Box, Text, useInput } from "ink";
 import { Spinner } from "@inkjs/ui";
 import { formatCost, type FleetSnapshot } from "@convoy/core";
+import { CLI } from "../install";
 
 export interface SnapshotListProps {
   /** null while loading. */
@@ -129,7 +130,7 @@ export function SnapshotList({ snapshots, providerLabels, deleting, onLaunch, on
           <Text dimColor>
             Not tagged by Convoy (an older or half-finished snapshot), so its VM, size and project are unknown. Still billed:{" "}
             <Text bold color="cyan">d</Text> deletes it. To launch a copy, use{" "}
-            <Text bold>pnpm cli create --snapshot {list[current]!.name} --size &lt;size&gt;</Text>.
+            <Text bold>{CLI} create --snapshot {list[current]!.name} --size &lt;size&gt;</Text>.
           </Text>
         ) : list[current] ? (
           <Text dimColor>

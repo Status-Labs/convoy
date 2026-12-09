@@ -89,7 +89,7 @@ export class Fleet {
   async findSnapshot(idOrName: string): Promise<{ snapshot: FleetSnapshot; cloud: Cloud }> {
     const { snapshots } = await this.listSnapshots();
     const snapshot = snapshots.find((s) => s.id === idOrName || s.name === idOrName);
-    if (!snapshot) throw new Error(`No snapshot with id or name "${idOrName}". See: pnpm cli snapshots`);
+    if (!snapshot) throw new Error(`No snapshot with id or name "${idOrName}". See: convoy snapshots`);
     return { snapshot, cloud: this.cloud(snapshot.provider) };
   }
 

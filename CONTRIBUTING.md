@@ -21,6 +21,8 @@ pnpm cli               # the TUI
 pnpm cli --help        # the commands
 ```
 
+In a checkout, `pnpm cli` stands in for the `convoy` command used in the docs, settings are in `.env` at the repo root, and `pnpm env:sync` adds new settings from `.env.example` to it. [docs/releasing.md](docs/releasing.md) covers building and publishing the npm package.
+
 Launching a VM costs money with your cloud provider, typically a few cents an hour. Delete VMs when you're done (`d` in the TUI, or `pnpm cli delete <name>`).
 
 ## Making a change

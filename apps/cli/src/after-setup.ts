@@ -1,5 +1,6 @@
 import { keysForMode, parseRepo, type AgentKeys, type CloneResult, type SignInMode } from "@convoy/core";
 import { cloneRepos, installKeys, joinTailnet, runScript } from "./ssh";
+import { CLI } from "./install";
 
 export interface AfterSetupOptions {
   name: string;
@@ -36,21 +37,21 @@ export async function afterSetup(ip: string, options: AfterSetupOptions): Promis
     try {
       result.tailnetName = await joinTailnet(ip, keys.tailscale, name);
     } catch (err) {
-      result.problems.push(`${errorText(err)} (retry: pnpm cli tailscale ${name})`);
+      result.problems.push(`${errorText(err)} (retry: ${CLI} tailscale ${name})`);
     }
   }
   try {
     await installKeys(ip, keysForMode(keys, mode));
   } catch (err) {
-    result.problems.push(`${errorText(err)} (retry: pnpm cli keys ${name})`);
+    result.problems.push(`${errorText(err)} (retry: ${CLI} keys ${name})`);
   }
   try {
     result.cloned = await cloneRepos(ip, repos.map((slug) => ({ repo: parseRepo(slug) })));
   } catch (err) {
-    result.problems.push(`${errorText(err)} (retry: pnpm cli clone ${name} <repo>)`);
+    result.problems.push(`${errorText(err)} (retry: ${CLI} clone ${name} <repo>)`);
   }
   for (const failed of result.cloned.filter((c) => c.status === "fail")) {
-    result.problems.push(`couldn't clone ${failed.repo}: ${failed.reason ?? "unknown error"} (retry: pnpm cli clone ${name} ${failed.repo})`);
+    result.problems.push(`couldn't clone ${failed.repo}: ${failed.reason ?? "unknown error"} (retry: ${CLI} clone ${name} ${failed.repo})`);
   }
   return result;
 }

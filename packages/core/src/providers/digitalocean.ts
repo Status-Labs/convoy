@@ -482,7 +482,7 @@ export class DigitalOceanProvider implements VmProvider {
       `${size} isn't available in ${region} right now. ` +
         (elsewhere.length > 0
           ? `Available in: ${elsewhere.join(", ")}. Set DO_REGION in .env (or pass --region).`
-          : "It isn't available in any region; pick another size with `pnpm cli sizes`."),
+          : "It isn't available in any region; pick another size with `convoy sizes`."),
     );
   }
 

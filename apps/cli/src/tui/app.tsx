@@ -73,6 +73,7 @@ import {
   type Tone,
 } from "./ui";
 import { groupRows, needsUpdate, rowActivity, rowProject, rowTone, VmList, type Job, type Row } from "./vm-list";
+import { CLI, ENV_PATH } from "../install";
 
 export interface AppProps {
   fleet: Fleet;
@@ -304,7 +305,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
       }
     });
     const timer = setInterval(() => {
-      // Re-read the settings each time: `pnpm cli autosleep` or another TUI may have changed them.
+      // Re-read the settings each time: `convoy autosleep` or another TUI may have changed them.
       const limits = loadAutosleep();
       if (JSON.stringify(limits) !== JSON.stringify(latest.current.autosleep)) setAutosleep(limits);
       const { list: vms, busy: inProgress } = latest.current;
@@ -321,7 +322,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
     setMessage(
       minutes
         ? {
-            text: `${vm.name} sleeps after ${formatMinutes(minutes)} idle (no SSH session, desktop viewer, agent tool, program in tmux or busy CPU), while this TUI is open. Change the time with: pnpm cli autosleep ${vm.name} 2h`,
+            text: `${vm.name} sleeps after ${formatMinutes(minutes)} idle (no SSH session, desktop viewer, agent tool, program in tmux or busy CPU), while this TUI is open. Change the time with: ${CLI} autosleep ${vm.name} 2h`,
             tone: "info",
           }
         : { text: `${vm.name} won't auto-sleep.`, tone: "info" },
@@ -544,7 +545,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
     setMessage(
       code === 0
         ? { text: `${vm.name} is on setup v${SETUP_VERSION}.`, tone: "success" }
-        : { text: `Updating ${vm.name} failed. Press u to retry, or run: pnpm cli update ${vm.name} --force`, tone: "error" },
+        : { text: `Updating ${vm.name} failed. Press u to retry, or run: ${CLI} update ${vm.name} --force`, tone: "error" },
     );
   }
 
@@ -575,7 +576,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
       return;
     }
     if (!password) {
-      setMessage({ text: `${row.name} has no desktop. Add one: pnpm cli desktop ${row.name} --install`, tone: "info" });
+      setMessage({ text: `${row.name} has no desktop. Add one: ${CLI} desktop ${row.name} --install`, tone: "info" });
       return;
     }
     await suspendTerminal(async () => {
@@ -584,7 +585,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
         openInBrowser(tunnel.url);
         process.stdout.write(
           `${row.name}'s desktop is open at ${tunnel.url}\n  user: ${DESKTOP_USER}\n  password: ${password}\n\n` +
-            `For your phone: pnpm cli desktop ${row.name} --phone\n`,
+            `For your phone: ${CLI} desktop ${row.name} --phone\n`,
         );
         const rl = createInterface({ input: process.stdin, output: process.stdout });
         await Promise.race([rl.question("Press enter to close the desktop and go back. "), tunnel.closed]);
@@ -1177,13 +1178,13 @@ export function SetupNeeded({ error }: { error: string }) {
       <Box flexDirection="column">
         <Text>To get started:</Text>
         <Text>
-          {"  "}1. <Text bold>cp .env.example .env</Text>
+          {"  "}1. Run <Text bold>{CLI} init</Text> to create {ENV_PATH}
         </Text>
         <Text>
-          {"  "}2. Turn on at least one provider (see the list above)
+          {"  "}2. Turn on at least one provider in it (see the list above)
         </Text>
         <Text>
-          {"  "}3. Run <Text bold>pnpm cli</Text> again
+          {"  "}3. Run <Text bold>{CLI}</Text> again
         </Text>
       </Box>
       <Text dimColor>Press any key to exit.</Text>
