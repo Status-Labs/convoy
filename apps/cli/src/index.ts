@@ -11,7 +11,6 @@ import {
   agentKeysFromEnv,
   assertProjectName,
   assertKeysFor,
-  configFromEnv,
   missingKey,
   formatCost,
   formatRate,
@@ -60,11 +59,13 @@ import {
   waitForCloudInit,
 } from "./ssh";
 import { runTui } from "./tui/run";
+import { DEMO, cloudConfig, seedDemoSettings } from "./demo";
 import { syncEnvFile } from "./env-file";
 import { CLI, ENV_EXAMPLE_PATH, ENV_PATH, FROM_SOURCE, VERSION } from "./install";
 
 // In a checkout, a .env in the current folder wins over the one at the repo root.
-for (const path of FROM_SOURCE ? [".env", ENV_PATH] : [ENV_PATH]) {
+// The demo reads no settings, so it can't reach a real cloud.
+for (const path of DEMO ? [] : FROM_SOURCE ? [".env", ENV_PATH] : [ENV_PATH]) {
   if (existsSync(path)) {
     process.loadEnvFile(path);
     break;
@@ -73,7 +74,7 @@ for (const path of FROM_SOURCE ? [".env", ENV_PATH] : [ENV_PATH]) {
 
 let cachedFleet: Fleet | undefined;
 function fleet(): Fleet {
-  return (cachedFleet ??= new Fleet(configFromEnv()));
+  return (cachedFleet ??= new Fleet(cloudConfig()));
 }
 
 // Set by --provider; otherwise PROVIDER from .env, else the first enabled one.
@@ -123,6 +124,8 @@ async function printUpdateHint(name: string, ip: string): Promise<void> {
   }
 }
 
+if (DEMO) seedDemoSettings();
+
 const program = new Command()
   .name("convoy")
   .description("Launch isolated cloud VMs for running AI agent tools")
@@ -132,6 +135,7 @@ const program = new Command()
     `cloud to launch on or list regions/sizes for: ${PROVIDERS.map((p) => p.name).join(", ")} (default: PROVIDER in .env)`,
   )
   .option("--project <name>", "project to launch into, or to list")
+  .option("--demo", "try Convoy with a pretend cloud and sample VMs: no account needed, nothing is created")
   .hook("preAction", (cmd) => {
     selectedProvider = cmd.opts().provider;
     const project = cmd.opts().project;
