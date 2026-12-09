@@ -1,13 +1,13 @@
 # Convoy
 
 Launch isolated cloud VMs, preloaded with AI agent tools (Claude Code, Codex CLI), with one command.
-Supports DigitalOcean, AWS EC2 (untested against a real account yet) and OVHcloud Public Cloud, side by side. See [PLAN.md](PLAN.md) for where this is going.
+Supports DigitalOcean and AWS EC2 (untested against a real account yet), side by side. See [PLAN.md](PLAN.md) for where this is going.
 
-> Early prototype (Stage 1: CLI). Not ready for use yet.
+> **Early, and looking for feedback.** Convoy is used day to day on DigitalOcean. AWS support is written but hasn't been tried on a real account yet. Expect rough edges and breaking changes. If it's useful to you, or you'd like to help build it, say hello in [Discussions](https://github.com/Status-Labs/convoy/discussions) or open an issue.
 
 ## Quick start (CLI)
 
-Requires Node.js 22+, pnpm, and an account with at least one provider: a DigitalOcean API token, AWS credentials, or an OVHcloud Public Cloud project.
+Requires Node.js 22+, pnpm (`corepack enable` sets it up), and an account with at least one provider: a DigitalOcean API token or AWS credentials.
 
 ```sh
 pnpm install
@@ -24,14 +24,14 @@ In the TUI, tabs `1` VMs, `2` Snapshots and `3` Projects (or `tab`) switch views
 **Sleep** a VM you're not using so it costs only storage, and wake it when you need it, with its disk exactly as you left it:
 - **DigitalOcean** bills powered-off droplets in full, so sleep shuts the droplet down, snapshots it, and deletes it. Waking creates a new droplet from the snapshot (same name, size, region and project) and deletes the snapshot. A snapshot costs $0.06 per GB of disk in use per month: a VM with ~3 GB in use goes from $24/mo to about $0.16/mo. In testing, sleeping took about 1 minute and waking about 1.5 minutes.
 - **AWS** stops the instance: you pay only for its disk (~$3.20/mo for 40 GB) until you start it again.
-- Either way the VM gets a new IP when it wakes, and running programs stop. OVHcloud doesn't support sleep yet.
+- Either way the VM gets a new IP when it wakes, and running programs stop.
 - **Auto-sleep:** press `a` on a VM (or `pnpm cli autosleep <vm> 30m`) to put it to sleep once it's been idle for 30 minutes: no SSH session, no desktop viewer, no agent tool or program in tmux running, and a quiet CPU. The check runs over SSH from your machine while the TUI is open, or while `pnpm cli autosleep watch` runs (e.g. on a home server); nothing on the VM can sleep it, so no cloud token goes onto VMs. The list shows `☾30m` on VMs with auto-sleep on.
 
 **Snapshots.** Set a VM up once, press `b` to save a snapshot, then launch copies of it from the Snapshots view (`tab`): each copy is ready in about a minute with the same tools, files and API keys. Copies come up signed out of Claude and ChatGPT plans, which are never copied between machines. DigitalOcean only for now; $0.06 per GB per month. The list also shows `untagged` snapshots named like a Convoy VM (`convoy-…`, or `agent-vm-…` from before the rename), such as ones from older versions, so you can delete them. See [docs/snapshots.md](docs/snapshots.md).
 
 **Updates.** When a new Convoy changes what's on VMs (a security fix to the baseline, a newer Node.js, a new tool version), existing VMs get it without being recreated. The list marks VMs that are behind with `↑ update`, or `↑ security` in red, and the inspector shows what's new. Press `u` on the VM, or run `pnpm cli update <vm>`. The update runs over SSH: it re-applies the security baseline and updates the CLIs and agent tools, while agents and SSH sessions keep running. Nothing reboots unless you ask (`--reboot`). `pnpm cli update` with no VM shows which VMs need it, and `--all` updates them all. See [docs/updates.md](docs/updates.md).
 
-**Projects** group VMs, e.g. one per codebase or client. Press `p` to create or switch projects; new VMs launch into the current one and the list shows only its VMs (or all projects). A project can list GitHub repos (`e` in the project list) that every new VM in it clones. A VM's project is stored as a tag on the VM at the cloud provider (DigitalOcean tag `convoy-project:<name>`, AWS tag `convoy-project`), so it's the same from any machine. OVHcloud doesn't support projects yet.
+**Projects** group VMs, e.g. one per codebase or client. Press `p` to create or switch projects; new VMs launch into the current one and the list shows only its VMs (or all projects). A project can list GitHub repos (`e` in the project list) that every new VM in it clones. A VM's project is stored as a tag on the VM at the cloud provider (DigitalOcean tag `convoy-project:<name>`, AWS tag `convoy-project`), so it's the same from any machine.
 
 The list shows each VM's hourly rate and its estimated cost so far this month, with totals at the top. Estimates come from list prices and run time: DigitalOcean bills per second (60s minimum, capped at the monthly price), so compute matches the bill; AWS rates come from the AWS Pricing API (needs `pricing:GetProducts`) and include the 40 GB disk and public IPv4 address. Not included: extra bandwidth, snapshots, DigitalOcean backups, and AWS burst-credit charges. DigitalOcean bills stopped VMs in full, which the list flags as `stopped, billed`.
 
@@ -118,6 +118,10 @@ More detail, including troubleshooting: [docs/port-forwarding.md](docs/port-forw
 
 - `packages/core`: provider-independent VM logic, the tool catalog (`src/tools.ts`), the VM setup scripts (`src/vm-setup/`), one module per cloud provider (`src/providers/`; add a provider by writing a `ProviderDefinition` and listing it in `providers/index.ts`), and the VM setup script (cloud-init), shared by the CLI and the future web app
 - `apps/cli`: the `convoy` TUI and CLI (Ink + commander)
+
+## Contributing
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
 
 ## License
 
