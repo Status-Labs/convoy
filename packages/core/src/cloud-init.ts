@@ -19,7 +19,7 @@ export interface CloudInitOptions {
 }
 
 // Our own user rather than the image default, which differs per provider
-// (ubuntu on OVH, root on DigitalOcean).
+// (ubuntu on AWS, root on DigitalOcean).
 export const VM_USER = "agent";
 
 /** Root script that installs the desktop on an existing VM (run with `sudo bash -s`). */

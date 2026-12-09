@@ -5,7 +5,7 @@
 
 ## 1. What we're building
 
-A web app where a user signs up, clicks one button, and gets their own **isolated cloud VM** (DigitalOcean, AWS, OVHcloud, more later) with AI agent tools already installed. They connect to it and run agents there without risking their own machine.
+A web app where a user signs up, clicks one button, and gets their own **isolated cloud VM** (DigitalOcean, AWS, more later) with AI agent tools already installed. They connect to it and run agents there without risking their own machine.
 
 That's the whole product for v1. We will add features in later iterations.
 
@@ -40,7 +40,7 @@ Goal: from sign-up to a working agent shell in **under 3 minutes**, with no clou
 ```
  CLI ─────────────────┐
                       ▼
- Browser ──► Web app ──► Core library ──► Cloud provider API (DigitalOcean, AWS, OVH)
+ Browser ──► Web app ──► Core library ──► Cloud provider API (DigitalOcean, AWS)
                    │                        │
                    ▼                        ▼
                Database              User VM (one per user)
@@ -64,10 +64,10 @@ Four pieces, nothing more:
 
 ### 4.2 VM provisioning
 - **Multiple providers** behind one `VmProvider` interface (create, get, list, delete, list sizes/images), so an outage or account problem at one provider doesn't block us, and self-hosters can pick theirs.
-  - Implemented: **DigitalOcean** (default; REST API with a token), **AWS EC2** (AWS SDK; not yet tried on a real account) and **OVHcloud** (OpenStack-based Public Cloud API; no projects, sleep or snapshots yet).
+  - Implemented: **DigitalOcean** (default; REST API with a token), **AWS EC2** (AWS SDK; not yet tried on a real account).
   - **Several at once:** every provider configured in `.env` is enabled. The TUI lists VMs from all of them and the user picks a cloud when launching. One provider failing doesn't hide the others.
   - Each provider is one module exporting a `ProviderDefinition` (name, label, how to tell it's enabled, how to build it from env), registered in `providers/index.ts`.
-  - Candidates later: Hetzner Cloud (cheapest), Vultr, Scaleway.
+  - Candidates later: Hetzner Cloud (cheapest), Vultr, Scaleway, OVHcloud.
   - The setup scripts are shared; only the API calls differ per provider.
 - The core already supports region and size choice, projects, sleep/wake, auto-sleep, snapshots and DigitalOcean backups. The web app's first release exposes only what it needs.
 - **Web app v1:** one region, one size, one Ubuntu LTS image, **one VM per user**.
@@ -138,7 +138,7 @@ Docs, a sample config and a one-command deploy (e.g. Docker Compose) so others c
 
 - [x] **Stack: TypeScript everywhere**, chosen for build speed. One language for the CLI, backend and UI, so the core library is shared directly.
   - Monorepo with pnpm workspaces: `packages/core`, `apps/cli`, `apps/web`
-  - Core: the providers' own APIs (DigitalOcean REST, the AWS SDK, the official `ovh` Node client)
+  - Core: the providers' own APIs (DigitalOcean REST, the AWS SDK)
   - CLI: Node + `commander`, TUI with Ink
   - Web: Next.js (UI and API routes in one app)
   - Database: Postgres + Drizzle ORM
