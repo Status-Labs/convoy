@@ -14,6 +14,7 @@ import {
   type MetricsSample,
   type VmInfo,
   TAILSCALE_LEAVE_SCRIPT,
+  SETUP_VERSION,
   UPDATE_CHECK_SCRIPT,
   parseUpdateCheck,
   updateScript,
@@ -28,6 +29,7 @@ import {
   type RepoRef,
 } from "@convoy/core";
 import { CONFIG_DIR, configDir } from "./config-dir";
+import { DEMO, demoInteractive, demoMachine, demoRunScript, demoSetupCheck, demoStreamMetrics } from "./demo";
 import { CLI } from "./install";
 
 // VMs get recycled IPs, so keep their host keys out of ~/.ssh/known_hosts.
@@ -44,6 +46,7 @@ function sshArgs(ip: string, extra: string[] = []): string[] {
 }
 
 function run(args: string[], stdio: "inherit" | "ignore"): Promise<number> {
+  if (DEMO) return stdio === "inherit" ? demoInteractive("connect to the VM over SSH") : Promise.resolve(0);
   return new Promise((resolve) => {
     spawn("ssh", args, { stdio })
       .on("exit", (code) => resolve(code ?? 1))
@@ -79,6 +82,7 @@ export function runScript(
   script: string,
   { timeoutMs }: { timeoutMs?: number } = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
+  if (DEMO) return Promise.resolve(demoRunScript(ip, script));
   return new Promise((resolve) => {
     let stdout = "";
     let stderr = "";
@@ -145,6 +149,7 @@ export function forwardPort(ip: string, localPort: number, remotePort: number): 
 
 /** Installs the desktop on an existing VM, showing the install's progress. */
 export function installDesktop(ip: string): Promise<number> {
+  if (DEMO) return demoInteractive("install a desktop on the VM");
   return new Promise((resolve) => {
     const child = spawn("ssh", [...sshArgs(ip, ["-o", "BatchMode=yes"]), "sudo bash -s"], {
       stdio: ["pipe", "inherit", "inherit"],
@@ -157,6 +162,11 @@ export function installDesktop(ip: string): Promise<number> {
 
 /** Brings the VM to this Convoy's setup (see vm-updates.ts), showing the update's progress. */
 export function updateVm(ip: string): Promise<number> {
+  if (DEMO) {
+    const machine = demoMachine(ip);
+    if (machine) machine.setupVersion = SETUP_VERSION;
+    return demoInteractive("bring the VM's setup up to date (it's now marked up to date)");
+  }
   return new Promise((resolve) => {
     const child = spawn("ssh", [...sshArgs(ip, ["-o", "BatchMode=yes"]), "sudo bash -s"], {
       stdio: ["pipe", "inherit", "inherit"],
@@ -219,6 +229,7 @@ export interface DesktopTunnel {
  * remembers the password for it.
  */
 export async function openDesktopTunnel(ip: string): Promise<DesktopTunnel> {
+  if (DEMO) throw new Error("demo mode has no real desktop to open");
   let port = DESKTOP_PORT;
   while (!(await portIsFree(port))) port++;
   const child: ChildProcess = spawn(
@@ -276,6 +287,7 @@ export function streamMetrics(
   onSample: (sample: MetricsSample) => void,
   onStatus: (status: "connecting" | "live" | "reconnecting") => void = () => {},
 ): () => void {
+  if (DEMO) return demoStreamMetrics(ip, onSample, onStatus);
   let stopped = false;
   let child: ChildProcess | null = null;
   let timer: NodeJS.Timeout | null = null;
@@ -352,10 +364,9 @@ export async function waitForCloudInit(
   const deadline = Date.now() + timeoutMs;
   let booted = false;
   while (Date.now() < deadline) {
-    const { code, stdout } = await capture([
-      ...sshArgs(ip, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]),
-      SETUP_CHECK,
-    ]);
+    const { code, stdout } = DEMO
+      ? demoSetupCheck(ip)
+      : await capture([...sshArgs(ip, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]), SETUP_CHECK]);
     if (code === 0) return;
     // 255 = ssh could not connect (booting or rebooting); 100 = reboot pending.
     if (code === 255) onPhase(booted ? "rebooting" : "booting");

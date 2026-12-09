@@ -5,6 +5,16 @@ Supports DigitalOcean and AWS EC2 (untested against a real account yet), side by
 
 > **Early, and looking for feedback.** Convoy is used day to day on DigitalOcean. AWS support is written but hasn't been tried on a real account yet. Expect rough edges and breaking changes. If it's useful to you, or you'd like to help build it, say hello in [Discussions](https://github.com/Status-Labs/convoy/discussions) or open an issue.
 
+![The Convoy TUI: VMs grouped by project, with live metrics for the selected one](docs/images/tui-vms.png)
+
+## Try it without a cloud account
+
+```sh
+npx @status-labs/convoy --demo
+```
+
+The demo runs the real TUI against a pretend cloud with sample VMs, snapshots and live-looking metrics. Nothing is created, it reads none of your settings, and connecting to a VM just says what would happen. The screenshots here come from it.
+
 ## Quick start
 
 Requires Node.js 22+, an SSH key (`~/.ssh/id_ed25519.pub` by default), and a DigitalOcean API token or AWS credentials.
@@ -21,13 +31,17 @@ In the TUI, tabs `1` VMs, `2` Snapshots and `3` Projects (or `tab`) switch views
 
 **Details.** `i` (or `→`) on a VM shows its size and cost, installed tool versions, GitHub sign-in, cloned repos, desktop and tailnet status, and live metrics streamed over SSH (nothing is installed on the VM for this): CPU and memory with a 90-second history, disk use and I/O, network, load and the busiest processes.
 
+![A VM's details: setup, tools, GitHub sign-in, repos and live metrics](docs/images/tui-details.png)
+
 **Sleep** a VM you're not using so it costs only storage, and wake it when you need it, with its disk exactly as you left it:
 - **DigitalOcean** bills powered-off droplets in full, so sleep shuts the droplet down, snapshots it, and deletes it. Waking creates a new droplet from the snapshot (same name, size, region and project) and deletes the snapshot. A snapshot costs $0.06 per GB of disk in use per month: a VM with ~3 GB in use goes from $24/mo to about $0.16/mo. In testing, sleeping took about 1 minute and waking about 1.5 minutes.
 - **AWS** stops the instance: you pay only for its disk (~$3.20/mo for 40 GB) until you start it again.
 - Either way the VM gets a new IP when it wakes, and running programs stop.
-- **Auto-sleep:** press `a` on a VM (or `convoy autosleep <vm> 30m`) to put it to sleep once it's been idle for 30 minutes: no SSH session, no desktop viewer, no agent tool or program in tmux running, and a quiet CPU. The check runs over SSH from your machine while the TUI is open, or while `convoy autosleep watch` runs (e.g. on a home server); nothing on the VM can sleep it, so no cloud token goes onto VMs. The list shows `☾30m` on VMs with auto-sleep on.
+- **Auto-sleep:** press `a` on a VM (or `convoy autosleep <vm> 30m`) to put it to sleep once it's been idle for 30 minutes: no SSH session, no desktop viewer, no agent tool or program in tmux running, and a quiet CPU. The check runs over SSH from your machine while the TUI is open, or while `convoy autosleep watch` runs (e.g. on a home server); nothing on the VM can sleep it, so no cloud token goes onto VMs. The list shows `zz 30m` on VMs with auto-sleep on.
 
 **Snapshots.** Set a VM up once, press `b` to save a snapshot, then launch copies of it from the Snapshots view (`tab`): each copy is ready in about a minute with the same tools, files and API keys. Copies come up signed out of Claude and ChatGPT plans, which are never copied between machines. DigitalOcean only for now; $0.06 per GB per month. The list also shows `untagged` snapshots named like a Convoy VM (`convoy-…`, or `agent-vm-…` from before the rename), such as ones from older versions, so you can delete them. See [docs/snapshots.md](docs/snapshots.md).
+
+![Saved snapshots, with where they came from and what they cost](docs/images/tui-snapshots.png)
 
 **Updates.** When a new Convoy changes what's on VMs (a security fix to the baseline, a newer Node.js, a new tool version), existing VMs get it without being recreated. The list marks VMs that are behind with `↑ update`, or `↑ security` in red, and the inspector shows what's new. Press `u` on the VM, or run `convoy update <vm>`. The update runs over SSH: it re-applies the security baseline and updates the CLIs and agent tools, while agents and SSH sessions keep running. Nothing reboots unless you ask (`--reboot`). `convoy update` with no VM shows which VMs need it, and `--all` updates them all. See [docs/updates.md](docs/updates.md).
 
