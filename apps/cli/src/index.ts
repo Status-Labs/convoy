@@ -54,6 +54,7 @@ import {
   openShell,
   openTmux,
   runInteractive,
+  runCommand,
   runRemote,
   sshCommand,
   waitForCloudInit,
@@ -95,12 +96,21 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
+// Without a terminal (a script or an AI agent) there's nobody to answer, so fail
+// instead of reading nothing and quietly cancelling.
 async function confirm(question: string, expected = "y"): Promise<boolean> {
+  if (!process.stdin.isTTY) throw new Error(`${question.replace(/:$/, "?")} No terminal to ask in: pass --yes to go ahead.`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await rl.question(expected === "y" ? `${question} [y/N] ` : `${question} `);
   rl.close();
   return answer.trim().toLowerCase() === expected;
 }
+
+function printJson(value: unknown): void {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+const JSON_HELP = "print JSON instead of text, for scripts and AI agents";
 
 function parsePort(value: string): number {
   const port = Number(value);
@@ -169,11 +179,14 @@ program
   .option("--desktop", "install a Linux desktop you open in a browser (`desktop <vm>`); needs 4 GB+ RAM")
   .option("--snapshot <snapshot>", "launch a copy of a snapshot (id or name, see `snapshots`); tools come from it")
   .option("--no-wait", "return as soon as the VM is created")
+  .option("--json", `${JSON_HELP} (progress goes to stderr)`)
   .action(async (opts) => {
+    // With --json, stdout carries only the result; progress goes to stderr.
+    const log = opts.json ? console.error : console.log;
     const sshPublicKey = readFileSync(expandHome(opts.sshKey), "utf8");
     const keys = agentKeysFromEnv();
     const mode: SignInMode = opts.apiKeys ? "api-keys" : "subscription";
-    if (opts.snapshot) return createFromSnapshot(opts, sshPublicKey, keys, mode);
+    if (opts.snapshot) return createFromSnapshot(opts, sshPublicKey, keys, mode, log);
     const tools =
       opts.tools === undefined ? ALL_TOOL_IDS.filter((id) => !missingKey(id, keys, mode))
       : opts.tools === "none" ? []
@@ -193,22 +206,23 @@ program
       image: opts.image,
     });
     const where = selectedProject ? ` (project ${selectedProject})` : "";
-    console.log(`Created ${created.name} (${created.id}) on ${target.label} in ${created.region}${where}`);
-    if (!opts.wait) return;
+    log(`Created ${created.name} (${created.id}) on ${target.label} in ${created.region}${where}`);
+    const result = { name: created.name, id: created.id, provider: target.name, region: created.region, project: selectedProject ?? null };
+    if (!opts.wait) return opts.json ? printJson({ ...result, status: "creating", publicIp: null }) : undefined;
 
     let lastStatus = "";
     const vm = await target.vms.waitForRunning(created.id, {
       onPoll: ({ providerStatus }) => {
-        if (providerStatus !== lastStatus) console.log(`  status: ${providerStatus}`);
+        if (providerStatus !== lastStatus) log(`  status: ${providerStatus}`);
         lastStatus = providerStatus;
       },
     });
-    console.log(`  public IP: ${vm.publicIp}`);
+    log(`  public IP: ${vm.publicIp}`);
 
     let lastPhase = "";
     await waitForCloudInit(vm.publicIp!, {
       onPhase: (phase) => {
-        if (phase !== lastPhase) console.log(`  ${phase}...`);
+        if (phase !== lastPhase) log(`  ${phase}...`);
         lastPhase = phase;
       },
     });
@@ -220,23 +234,28 @@ program
       tailscale: Boolean(opts.tailscale),
       repos,
     });
-    if (mode === "api-keys" && (keys.anthropic || keys.openai)) console.log("  agent tools set up with your API keys");
-    if (keys.github) console.log("  git signed in to GitHub with GITHUB_TOKEN");
-    for (const c of cloned.filter((c) => c.status !== "fail")) console.log(`  cloned ${c.repo}${c.status === "skip" ? " (already there)" : ""}`);
+    if (mode === "api-keys" && (keys.anthropic || keys.openai)) log("  agent tools set up with your API keys");
+    if (keys.github) log("  git signed in to GitHub with GITHUB_TOKEN");
+    for (const c of cloned.filter((c) => c.status !== "fail")) log(`  cloned ${c.repo}${c.status === "skip" ? " (already there)" : ""}`);
     for (const problem of problems) console.warn(`  ✗ ${problem}`);
-    console.log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}\n  ${sshCommand(vm.publicIp!)}`);
-    if (tailnetName) console.log(`From your phone (Tailscale app + an SSH app):\n  ssh agent@${tailnetName}`);
-    if (opts.desktop) console.log(`Open the desktop with:\n  ${CLI} desktop ${vm.name}${tailnetName ? ` (add --phone for your phone)` : ""}`);
-    if (mode === "subscription" || (opts.tailscale && !keys.tailscale)) {
-      console.log(`Sign in ${opts.tailscale && !keys.tailscale ? "agent tools and Tailscale" : "agent tools"} with:\n  ${CLI} login ${vm.name}`);
+    log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}\n  ${sshCommand(vm.publicIp!)}`);
+    if (tailnetName) log(`From your phone (Tailscale app + an SSH app):\n  ssh agent@${tailnetName}`);
+    if (opts.desktop) log(`Open the desktop with:\n  ${CLI} desktop ${vm.name}${tailnetName ? ` (add --phone for your phone)` : ""}`);
+    const signInNeeded = mode === "subscription" || Boolean(opts.tailscale && !keys.tailscale);
+    if (opts.json) {
+      return printJson({ ...result, status: "ready", publicIp: vm.publicIp, ssh: sshCommand(vm.publicIp!), tailnetName, problems, signInNeeded });
+    }
+    if (signInNeeded) {
+      log(`Sign in ${opts.tailscale && !keys.tailscale ? "agent tools and Tailscale" : "agent tools"} with:\n  ${CLI} login ${vm.name}`);
     }
   });
 
 async function createFromSnapshot(
-  opts: { snapshot: string; name?: string; region?: string; size?: string; wait: boolean },
+  opts: { snapshot: string; name?: string; region?: string; size?: string; wait: boolean; json?: boolean },
   sshPublicKey: string,
   keys: AgentKeys,
   mode: SignInMode,
+  log: (...args: unknown[]) => void,
 ): Promise<void> {
   const { snapshot, cloud: target } = await fleet().findSnapshot(opts.snapshot);
   const project = selectedProject ?? snapshot.project ?? undefined;
@@ -247,11 +266,12 @@ async function createFromSnapshot(
     region: opts.region,
     size: opts.size,
   });
-  console.log(`Created ${created.name} from ${snapshot.name} on ${target.label} in ${created.region}${project ? ` (project ${project})` : ""}`);
-  if (!opts.wait) return;
+  log(`Created ${created.name} from ${snapshot.name} on ${target.label} in ${created.region}${project ? ` (project ${project})` : ""}`);
+  const result = { name: created.name, id: created.id, provider: target.name, region: created.region, project: project ?? null, snapshot: snapshot.name };
+  if (!opts.wait) return opts.json ? printJson({ ...result, status: "creating", publicIp: null }) : undefined;
   const vm = await target.vms.waitForRunning(created.id);
   forgetHostKey(vm.publicIp!);
-  console.log(`  public IP: ${vm.publicIp}`);
+  log(`  public IP: ${vm.publicIp}`);
   await waitForCloudInit(vm.publicIp!);
   const { tailnetName, cloned, problems } = await afterSetup(vm.publicIp!, {
     name: vm.name,
@@ -260,20 +280,25 @@ async function createFromSnapshot(
     tailscale: "if-installed",
     repos: loadProjectRepos(project ?? null),
   });
-  for (const c of cloned.filter((c) => c.status === "ok")) console.log(`  cloned ${c.repo}`);
+  for (const c of cloned.filter((c) => c.status === "ok")) log(`  cloned ${c.repo}`);
   for (const problem of problems) console.warn(`  ✗ ${problem}`);
-  console.log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}`);
-  if (tailnetName) console.log(`From your phone: ssh agent@${tailnetName}`);
+  if (opts.json) {
+    return printJson({ ...result, status: "ready", publicIp: vm.publicIp, ssh: sshCommand(vm.publicIp!), tailnetName, problems, signInNeeded: mode === "subscription" });
+  }
+  log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}`);
+  if (tailnetName) log(`From your phone: ssh agent@${tailnetName}`);
   await printUpdateHint(vm.name, vm.publicIp!);
 }
 
 program
   .command("list")
   .description("List agent VMs")
-  .action(async () => {
+  .option("--json", JSON_HELP)
+  .action(async (opts) => {
     const { vms: all, errors } = await fleet().listVms();
     for (const { provider, message } of errors) console.error(`Couldn't list ${provider} VMs: ${message}`);
     const vms = selectedProject ? all.filter((vm) => vm.project === selectedProject) : all;
+    if (opts.json) return printJson(vms.map((vm) => ({ ...vm, hourlyRate: hourlyRate(vm), monthToDateCost: monthToDateCost(vm) })));
     if (vms.length === 0) return console.log(selectedProject ? `No agent VMs in ${selectedProject}.` : "No agent VMs.");
     console.table(
       vms.map((vm) => {
@@ -296,12 +321,20 @@ program
   });
 
 program
-  .command("ssh <vm>")
-  .description("Open a shell on an agent VM (id or name)")
+  .command("ssh <vm> [command...]")
+  .description(
+    "Open a shell on an agent VM (id or name), or run a command on it: ssh <vm> -- <command>. " +
+      "Exits with the command's exit code",
+  )
   .option("-t, --tmux", "attach to the VM's persistent tmux session (programs keep running when you disconnect)")
-  .action(async (idOrName: string, opts) => {
+  .action(async (idOrName: string, command: string[], opts) => {
     const { vm } = await fleet().findVm(idOrName);
     if (!vm.publicIp) throw new Error(`${vm.name} has no public IP yet (status ${vm.status})`);
+    if (command.length > 0) {
+      if (opts.tmux) throw new Error("--tmux attaches to a session; to run a command in tmux, use: ssh <vm> -- tmux new -d '<command>'");
+      process.exitCode = await runCommand(vm.publicIp, command.join(" "));
+      return;
+    }
     process.exitCode = opts.tmux ? await openTmux(vm.publicIp) : await openShell(vm.publicIp);
   });
 
@@ -431,12 +464,14 @@ program
   .option("--all", "update every running VM that needs it")
   .option("--force", "run the update even if the VM is up to date (repairs a drifted setup)")
   .option("--reboot", "reboot afterwards if updates need it (stops running programs)")
+  .option("--json", `${JSON_HELP} (only when listing which VMs need it)`)
   .action(async (idOrName: string | undefined, opts) => {
+    if (opts.json && (idOrName || opts.all)) throw new Error("--json only works for listing: update --json");
     if (idOrName) return void (await updateOne(idOrName, opts));
     const { vms: all, errors } = await fleet().listVms();
     for (const { provider, message } of errors) console.error(`Couldn't list ${provider} VMs: ${message}`);
     const vms = all.filter((vm) => vm.status === "running" && vm.publicIp && (!selectedProject || vm.project === selectedProject));
-    if (vms.length === 0) return console.log("No running VMs.");
+    if (vms.length === 0) return opts.json ? printJson([]) : console.log("No running VMs.");
     const checked = await Promise.all(
       vms.map(async (vm) => {
         try {
@@ -447,6 +482,18 @@ program
         }
       }),
     );
+    if (opts.json) {
+      return printJson(
+        checked.map(({ vm, status, rebootRequired, error }) => ({
+          name: vm.name,
+          version: status?.version ?? null,
+          state: status?.state ?? null,
+          notes: status?.notes ?? [],
+          rebootRequired,
+          error,
+        })),
+      );
+    }
     const label = { current: "up to date", available: "update available", security: "SECURITY UPDATE", newer: "newer than this CLI" };
     for (const { vm, status, rebootRequired, error } of checked) {
       const state = status ? `v${status.version} ${label[status.state]}` : `couldn't check: ${error}`;
@@ -608,10 +655,12 @@ program
 program
   .command("snapshots")
   .description("List saved snapshots")
-  .action(async () => {
+  .option("--json", JSON_HELP)
+  .action(async (opts) => {
     const { snapshots, errors } = await fleet().listSnapshots();
     for (const { provider, message } of errors) console.error(`Couldn't list ${provider} snapshots: ${message}`);
     const shown = selectedProject ? snapshots.filter((s) => s.project === selectedProject || s.untagged) : snapshots;
+    if (opts.json) return printJson(shown);
     if (shown.length === 0) return console.log(`No snapshots. Take one with: ${CLI} snapshot <vm>`);
     console.table(
       shown.map((s) => ({
@@ -723,11 +772,20 @@ program
 program
   .command("projects")
   .description("List projects, their VMs and repos")
-  .action(async () => {
+  .option("--json", JSON_HELP)
+  .action(async (opts) => {
     const { vms } = await fleet().listVms();
     const counts = new Map<string, number>();
     for (const name of loadProjectPrefs().projects) counts.set(name, 0);
     for (const vm of vms) counts.set(vm.project ?? "(no project)", (counts.get(vm.project ?? "(no project)") ?? 0) + 1);
+    if (opts.json) {
+      return printJson(
+        [...counts].sort().map(([name, count]) => {
+          const project = name === "(no project)" ? null : name;
+          return { name: project, vms: count, repos: loadProjectRepos(project) };
+        }),
+      );
+    }
     if (counts.size === 0) return console.log(`No agent VMs. Launch into a project with: ${CLI} --project <name> create`);
     for (const [name, count] of [...counts].sort()) {
       const repos = loadProjectRepos(name === "(no project)" ? null : name);
@@ -739,8 +797,16 @@ program
 program
   .command("providers")
   .description("Show which cloud providers are set up")
-  .action(() => {
+  .option("--json", JSON_HELP)
+  .action((opts) => {
     const { clouds, notEnabled, defaultProvider } = fleet().config;
+    if (opts.json) {
+      return printJson({
+        default: defaultProvider ?? null,
+        enabled: clouds.map((c) => ({ name: c.name, label: c.label, ...c.defaults })),
+        notEnabled: notEnabled.map((c) => ({ name: c.name, label: c.label, setupHint: c.setupHint })),
+      });
+    }
     for (const c of clouds) {
       const { region, size } = c.defaults;
       console.log(`✓ ${c.label.padEnd(14)} ${c.name === defaultProvider ? "default · " : ""}${region} · ${size}`);
@@ -752,24 +818,23 @@ program
   .command("regions")
   .description("List available regions")
   .option("--size <size>", "only regions where this size can be created right now")
+  .option("--json", JSON_HELP)
   .action(async (opts) => {
-    const regions = await cloud().vms.provider.listRegions();
-    console.table(
-      regions
-        .filter((r) => !opts.size || r.sizes?.includes(opts.size))
-        .map(({ slug, name }) => ({ region: slug, name })),
-    );
+    const regions = (await cloud().vms.provider.listRegions()).filter((r) => !opts.size || r.sizes?.includes(opts.size));
+    if (opts.json) return printJson(regions);
+    console.table(regions.map(({ slug, name }) => ({ region: slug, name })));
   });
 
 program
   .command("sizes")
   .description("List VM sizes in a region")
   .option("--region <region>", "region (default from .env)")
+  .option("--json", JSON_HELP)
   .action(async (opts) => {
-    const sizes = await cloud().vms.provider.listSizes(opts.region);
+    const sizes = (await cloud().vms.provider.listSizes(opts.region)).sort((a, b) => a.vcpus - b.vcpus || a.ramGb - b.ramGb);
+    if (opts.json) return printJson(sizes);
     console.table(
       sizes
-        .sort((a, b) => a.vcpus - b.vcpus || a.ramGb - b.ramGb)
         .map(({ name, vcpus, ramGb, diskGb, priceMonthly }) => ({
           name,
           vcpus,
@@ -784,8 +849,11 @@ program
   .command("images")
   .description("List Linux images in a region")
   .option("--region <region>", "region (default from .env)")
+  .option("--json", JSON_HELP)
   .action(async (opts) => {
-    for (const name of (await cloud().vms.provider.listImages(opts.region)).sort()) console.log(name);
+    const images = (await cloud().vms.provider.listImages(opts.region)).sort();
+    if (opts.json) return printJson(images);
+    for (const name of images) console.log(name);
   });
 
 program.parseAsync().catch((err: Error) => {
