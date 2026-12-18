@@ -124,6 +124,15 @@ We tell the user and let them choose when to update. Convoy never changes a runn
    - The login message shows the new version, its note and the command to run.
    - `sudo convoy-update` downloads the bundle, checks its signature against a public key put on the VM at first boot, and runs the same `converge.sh`.
 
+### Secrets on your machine
+
+Every secret Convoy uses (the cloud token, model API keys, `GITHUB_TOKEN`, MCP tokens) sits in plain text in `~/.config/convoy/.env`, where anything running as the user can read it, an AI agent included. DigitalOcean has no way to log in without a stored key, so the aim is a weak, short-lived key, kept in a store that asks before each use. Details in [docs/plans/secrets.md](docs/plans/secrets.md).
+
+1. [ ] **Scoped, expiring cloud tokens:** document the exact DigitalOcean scopes Convoy needs (checked against a real token) and recommend a 30–90 day expiry and a token just for Convoy.
+2. [ ] **Settings from a command:** `<NAME>_CMD` and `SECRETS_CMD` read secrets from a keychain, password manager or cloud secret service, with a recipe per store.
+3. [ ] **Keeping agents out:** document sandbox rules that stop local agents reading the settings file and other credentials.
+4. [ ] **Warnings:** Convoy warns about secrets written directly in its settings file, and `convoy doctor` checks the token's scopes and expiry.
+
 ### Stage 2: web app and backend
 1. **Skeleton:** auth, database, empty dashboard.
 2. **Launch button:** dashboard calls the same core library the CLI uses; show status.
