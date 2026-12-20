@@ -70,6 +70,7 @@ convoy sizes         # VM sizes and prices in the default region
 convoy create        # launch a VM and wait for tools to install (--api-keys for API-key sign-in)
 convoy list          # VMs on every enabled cloud
 convoy ssh <name>    # --tmux for the persistent tmux session
+convoy ssh <name> -- npm test   # run a command; exits with its exit code
 convoy login <name>  # sign in agent tools with your own accounts
 convoy keys <name>   # re-apply API keys, GITHUB_TOKEN and MCP servers to a VM
 convoy clone <name> owner/repo
@@ -92,6 +93,8 @@ convoy snapshots
 convoy create --snapshot <snapshot>   # launch a copy
 convoy snapshot-delete <snapshot>
 ```
+
+**For scripts and AI agents.** List commands and `create` take `--json`, and `sleep`, `snapshot` and `delete` take `--yes` (without a terminal they fail rather than ask). No command takes a secret as an argument: keys stay in your settings file. There's a Claude Code skill that teaches an agent to use Convoy: see [docs/agents.md](docs/agents.md).
 
 ## What every VM gets
 

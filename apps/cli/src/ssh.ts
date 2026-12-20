@@ -71,6 +71,15 @@ export function openTmux(ip: string): Promise<number> {
   return run([...sshArgs(ip, ["-t"]), `tmux new-session -A -s ${TMUX_SESSION}`], "inherit");
 }
 
+/** Runs a command on the VM, streaming its output, and returns its exit code (255 if SSH fails). */
+export function runCommand(ip: string, command: string): Promise<number> {
+  if (DEMO) {
+    console.error(`Demo mode: this would run \`${command}\` on the VM. There's no real VM here.`);
+    return Promise.resolve(0);
+  }
+  return run([...sshArgs(ip), command], "inherit");
+}
+
 export function runRemote(ip: string, command: string): Promise<number> {
   return run([...sshArgs(ip), command], "inherit");
 }

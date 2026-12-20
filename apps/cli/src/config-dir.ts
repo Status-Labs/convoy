@@ -5,9 +5,11 @@ import { join } from "node:path";
 /**
  * `convoy --demo`: a pretend cloud with sample VMs (see demo.ts). Read from
  * the command line here, before anything else loads, so the demo's settings
- * go in a throwaway folder and never touch the real ones.
+ * go in a throwaway folder and never touch the real ones. Anything after `--`
+ * is a command for a VM (`ssh <vm> -- <command>`), not Convoy's.
  */
-export const DEMO = process.argv.slice(2).includes("--demo");
+const args = process.argv.slice(2);
+export const DEMO = (args.includes("--") ? args.slice(0, args.indexOf("--")) : args).includes("--demo");
 
 // Local settings: prefs and the VMs' SSH host keys. Before the rename to
 // Convoy they lived in ~/.config/agent-vm, so move that folder over once.
