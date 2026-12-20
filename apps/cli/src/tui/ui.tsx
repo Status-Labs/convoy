@@ -33,9 +33,10 @@ export function Glyph({ tone }: { tone: Tone }) {
 }
 
 /** Cuts text to a width with an ellipsis, so columns never shift. */
+/** Pads or cuts text to a column's width, keeping a space before the next column. */
 export function fit(text: string, width: number): string {
   if (width <= 0) return "";
-  return text.length <= width ? text.padEnd(width) : `${text.slice(0, Math.max(0, width - 1))}…`;
+  return text.length < width ? text.padEnd(width) : `${text.slice(0, Math.max(0, width - 2))}… `;
 }
 
 export function Rule({ width }: { width: number }) {

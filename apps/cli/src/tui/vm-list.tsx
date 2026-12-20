@@ -90,8 +90,9 @@ export function rowStatus(row: Row): string {
   if (row.job?.phase === "failed") return "setup failed";
   switch (row.vm?.status) {
     case "running": {
-      const flag = row.update?.status.state === "security" ? "  ↑ security" : needsUpdate(row) ? "  ↑ update" : "";
-      return `running${row.autosleep ? `  zz ${formatMinutes(row.autosleep)}` : ""}${flag}`;
+      // The update flag goes first, so a narrow column cuts auto-sleep rather than it.
+      const flag = row.update?.status.state === "security" ? " ↑ security" : needsUpdate(row) ? " ↑ update" : "";
+      return `running${flag}${row.autosleep ? ` zz ${formatMinutes(row.autosleep)}` : ""}`;
     }
     case "asleep":
       return "asleep";
@@ -159,10 +160,10 @@ export function VmList({ rows, selected, width, height, compact, grouped, provid
   // Fixed columns; the name takes what's left.
   // Zero-width columns aren't shown.
   const cols = compact
-    ? { status: 17, ip: 0, cloud: 0, age: 4, region: 6, rate: 7, cost: 0 }
-    : { status: 19, ip: 16, cloud: 13, age: 4, region: 7, rate: 8, cost: 11 };
+    ? { status: 18, ip: 0, cloud: 0, age: 4, region: 6, rate: 8, cost: 0 }
+    : { status: 24, ip: 16, cloud: 13, age: 4, region: 7, rate: 8, cost: 11 };
   const fixed = Object.values(cols).reduce((a, b) => a + b, 0);
-  const nameWidth = Math.max(12, Math.min(26, width - 4 - fixed - 1));
+  const nameWidth = Math.max(10, Math.min(26, width - 4 - fixed));
 
   const line = (row: Row) => {
     const isSelected = row === selected;

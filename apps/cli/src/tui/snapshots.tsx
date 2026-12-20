@@ -27,7 +27,7 @@ function age(iso: string): string {
   return `${Math.floor(minutes / 1440)}d`;
 }
 
-const COLUMNS = { name: 32, from: 17, project: 11, data: 8, regions: 10, cost: 9 };
+const COLUMNS = { name: 32, from: 17, project: 15, data: 8, regions: 10, cost: 9 };
 
 /** Saved snapshots: launch a copy, or delete. */
 export function SnapshotList({ snapshots, providerLabels, deleting, onLaunch, onDelete, onCursor, active, onConfirming }: SnapshotListProps) {
@@ -85,12 +85,12 @@ export function SnapshotList({ snapshots, providerLabels, deleting, onLaunch, on
               return (
                 <Box key={s.id}>
                   <Text color="cyan">{isCursor ? "❯ " : "  "}</Text>
-                  <Box width={COLUMNS.name}>
+                  <Box width={COLUMNS.name} paddingRight={1}>
                     <Text bold={isCursor} wrap="truncate-end">
                       {s.name}
                     </Text>
                   </Box>
-                  <Box width={COLUMNS.from}>
+                  <Box width={COLUMNS.from} paddingRight={1}>
                     {s.untagged ? (
                       <Text color="yellow" wrap="truncate-end">
                         untagged
@@ -99,7 +99,7 @@ export function SnapshotList({ snapshots, providerLabels, deleting, onLaunch, on
                       <Text wrap="truncate-end">{s.sourceVm ?? "—"}</Text>
                     )}
                   </Box>
-                  <Box width={COLUMNS.project}>
+                  <Box width={COLUMNS.project} paddingRight={1}>
                     <Text wrap="truncate-end" dimColor={!s.project}>
                       {s.project ?? "—"}
                     </Text>
@@ -107,7 +107,7 @@ export function SnapshotList({ snapshots, providerLabels, deleting, onLaunch, on
                   <Box width={COLUMNS.data}>
                     <Text>{`${s.sizeGb} GB`}</Text>
                   </Box>
-                  <Box width={COLUMNS.regions}>
+                  <Box width={COLUMNS.regions} paddingRight={1}>
                     <Text wrap="truncate-end">{s.regions.join(" ")}</Text>
                   </Box>
                   <Box width={COLUMNS.cost}>
