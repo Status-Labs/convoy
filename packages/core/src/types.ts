@@ -16,6 +16,13 @@ export interface Vm {
   pricing: VmPricing | null;
   /** Size details, when the provider includes them in its VM listing. */
   spec?: VmSpec;
+  /**
+   * "server": a long-lived machine you run services on, set up by its own OS config
+   * (e.g. NixOS) rather than Convoy's agent setup. Absent for agent VMs. See servers.ts.
+   */
+  kind?: "server";
+  /** The user to SSH in as, when it isn't Convoy's `agent` user (servers). */
+  sshUser?: string;
 }
 
 export interface VmSpec {
@@ -62,6 +69,8 @@ export interface CreateVmRequest {
   region?: string;
   size?: string;
   image?: string;
+  /** Create a server rather than an agent VM; see Vm.kind. */
+  server?: { sshUser: string };
 }
 
 /** What each cloud provider has to implement. Keep it small. */

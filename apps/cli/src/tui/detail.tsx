@@ -35,7 +35,8 @@ export interface DetailProps {
   onDesktop: () => void;
 }
 
-type Loadable<T> = { state: "loading" } | { state: "error"; error: string } | { state: "ready"; value: T };
+// "server": servers aren't on Convoy's setup, so there's nothing of Convoy's to read.
+type Loadable<T> = { state: "loading" } | { state: "server" } | { state: "error"; error: string } | { state: "ready"; value: T };
 
 export function sparkline(values: number[], max = 100): string {
   return values.map((v) => SPARK[Math.min(SPARK.length - 1, Math.max(0, Math.round((v / max) * (SPARK.length - 1))))]).join("");
@@ -54,6 +55,7 @@ export function Detail({ vm, providerLabel, now, onBack, onConnect, onTmux, onSi
 
   useEffect(() => {
     if (!ip) return;
+    if (vm?.kind === "server") return setInfo({ state: "server" });
     let cancelled = false;
     const load = () =>
       vmInfo(ip).then(
@@ -75,6 +77,7 @@ export function Detail({ vm, providerLabel, now, onBack, onConnect, onTmux, onSi
       ip,
       (sample) => setSamples((current) => [...current.slice(-(HISTORY - 1)), sample]),
       setStream,
+      vm.sshUser,
     );
   }, [ip]);
 
@@ -170,6 +173,7 @@ function SetupBadge({ setup }: { setup: string }) {
 
 function InfoSection({ info }: { info: Loadable<VmInfo> }) {
   if (info.state === "loading") return <Spinner label="Reading what's on the VM…" />;
+  if (info.state === "server") return <Text dimColor>A server: what's on it comes from its own OS config, not Convoy.</Text>;
   if (info.state === "error") return <Text color="red">Couldn't read the VM: {info.error}</Text>;
   const { tools, desktop, tailscale, github, identity, repos, tmux, setupVersion, rebootRequired } = info.value;
   const update = updateStatus(setupVersion);

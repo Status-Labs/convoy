@@ -52,6 +52,9 @@ function backupsFromEnv(value: string | undefined): DigitalOceanConfig["backups"
 const TAG = "convoy";
 // Plus `convoy-project:<name>` when they belong to a project.
 const PROJECT_TAG = "convoy-project:";
+// Servers (see servers.ts) carry KIND_TAG and the user to SSH in as.
+const KIND_TAG = "convoy-kind:server";
+const SSH_USER_TAG = "convoy-ssh-user:";
 
 // Sleeping VMs are snapshots tagged ASLEEP_TAG, plus the droplet's size and
 // project, so waking can recreate it. Their VM id is "asleep-<image id>".
@@ -148,7 +151,9 @@ function retryDelayMs(res: Response, attempt: number): number {
 
 function toVm(droplet: Droplet): Vm {
   const publicV4 = droplet.networks.v4.find((n) => n.type === "public");
+  const sshUser = droplet.tags.find((t) => t.startsWith(SSH_USER_TAG))?.slice(SSH_USER_TAG.length);
   return {
+    ...(droplet.tags.includes(KIND_TAG) ? { kind: "server" as const, sshUser } : {}),
     id: String(droplet.id),
     name: droplet.name,
     status: STATUS[droplet.status] ?? "unknown",
@@ -250,7 +255,11 @@ export class DigitalOceanProvider implements VmProvider {
       // Snapshot ids are numbers; distribution images are slugs.
       image: /^\d+$/.test(request.image ?? "") ? Number(request.image) : (request.image ?? this.config.image),
       user_data: request.userData,
-      tags: request.project ? [TAG, PROJECT_TAG + request.project] : [TAG],
+      tags: [
+        TAG,
+        ...(request.project ? [PROJECT_TAG + request.project] : []),
+        ...(request.server ? [KIND_TAG, SSH_USER_TAG + request.server.sshUser] : []),
+      ],
       ...this.backupFields(),
     });
     return toVm(droplet);

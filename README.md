@@ -57,6 +57,8 @@ The list shows each VM's hourly rate and its estimated cost so far this month, w
 
 **MCP servers.** Each `MCP_<NAME>_URL` (and optional `MCP_<NAME>_TOKEN`) in `.env` is added to Claude Code and Codex on every VM, so agents share tools such as a task manager. See [docs/mcp.md](docs/mcp.md).
 
+**Servers.** `convoy create --server` makes a long-lived machine for your own services instead of an agent VM: no agent setup, never sleeps, listed with its cost and metrics like any VM. Add `--nixos .#web1` to install a NixOS host from a flake with nixos-anywhere as soon as it boots. See [docs/servers.md](docs/servers.md).
+
 **From your phone.** Tick *Tailscale* at the tools step (`create --tailscale`) to put the VM on your private Tailscale network. Your phone's SSH app can then connect from anywhere with `ssh agent@<vm-name>`, signed in with your Tailscale account, and no port is opened to the internet. See [docs/phone-access.md](docs/phone-access.md).
 
 **A desktop.** Tick *Desktop* at the tools step (`create --desktop`) for a Linux desktop (XFCE on the VM's Ubuntu 24.04, with Firefox) that you open in a browser: press `g` on the VM, or use `convoy desktop <vm> --phone` for a QR code to open it on your phone over Tailscale. Nothing is opened to the internet. See [docs/desktop.md](docs/desktop.md).
@@ -68,6 +70,7 @@ convoy providers     # which clouds are set up
 convoy regions       # check credentials, pick a region
 convoy sizes         # VM sizes and prices in the default region
 convoy create        # launch a VM and wait for tools to install (--api-keys for API-key sign-in)
+convoy create --server --nixos .#web1   # a server for your own services, installed from a NixOS flake
 convoy list          # VMs on every enabled cloud
 convoy ssh <name>    # --tmux for the persistent tmux session
 convoy ssh <name> -- npm test   # run a command; exits with its exit code

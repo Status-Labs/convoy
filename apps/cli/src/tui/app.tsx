@@ -203,7 +203,8 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
   }, [refreshSnapshots]);
 
   const checkVersion = useCallback(async (vm: FleetVm) => {
-    if (!vm.publicIp || checking.current.has(vm.id)) return;
+    // Servers aren't on Convoy's setup, so there's no version to check.
+    if (!vm.publicIp || vm.kind === "server" || checking.current.has(vm.id)) return;
     checking.current.add(vm.id);
     try {
       const { version, rebootRequired } = await checkUpdate(vm.publicIp);
@@ -507,8 +508,16 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
     }
   }
 
+  // False (and says why) for servers, which agent-only actions don't apply to.
+  function agentOnly(row: Row): boolean {
+    if (row.vm?.kind !== "server") return true;
+    setMessage({ text: `${row.name} is a server: its own OS config manages it, so that's only for agent VMs.`, tone: "info" });
+    return false;
+  }
+
   async function connect(row: Row, { tmux = false } = {}) {
     const ip = row.vm?.publicIp;
+    const user = row.vm?.sshUser;
     if (!ip) {
       setMessage({ text: `${row.name} has no IP address yet.`, tone: "info" });
       return;
@@ -521,7 +530,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
         await openTmux(ip);
       } else {
         process.stdout.write(`Connecting to ${row.name} (${ip}). Type "exit" to come back.\n`);
-        await openShell(ip);
+        await openShell(ip, user);
       }
     });
     void refresh();
@@ -652,6 +661,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
   function vmKeys(row: Row | undefined): KeyHint[] {
     if (!row || rowActivity(row)) return [];
     const vm = row.vm;
+    if (vm?.status === "running" && vm.kind === "server") return [["⏎", "connect"], ["d", "delete"]];
     if (vm?.status === "running") {
       return [
         ["⏎", "connect"],
@@ -723,6 +733,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
       if (input === "s" || input === "w") {
         if (asleep) return void wakeVm(row);
         if (input === "w") return setMessage({ text: `${row.name} isn't asleep.`, tone: "info" });
+        if (vm?.kind === "server") return setMessage({ text: `${row.name} is a server: servers don't sleep (waking gives a new IP).`, tone: "info" });
         if (!running) return setMessage({ text: `Only running VMs can sleep.`, tone: "info" });
         if (!sleepSupported(vm)) return setMessage({ text: `Sleep isn't supported on ${providerLabels[vm.provider]} yet.`, tone: "info" });
         return setOverlay({ kind: "sleep", row });
@@ -731,6 +742,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
         return setMessage({ text: `${row.name} is asleep. Press s to wake it.`, tone: "info" });
       }
       if (!vm) return setMessage({ text: `${row.name} is still being created.`, tone: "info" });
+      if (["t", "l", "g", "a", "u", "b"].includes(input) && !agentOnly(row)) return;
       if (key.rightArrow) return (setMessage(null), setDetailName(row.name));
       if (key.return) return void connect(row);
       if (input === "t") return void connect(row, { tmux: true });
@@ -794,9 +806,9 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
           now={now}
           onBack={() => setDetailName(null)}
           onConnect={() => void connect(detailRow)}
-          onTmux={() => void connect(detailRow, { tmux: true })}
-          onSignIn={() => void signIn(detailRow)}
-          onDesktop={() => void openDesktop(detailRow)}
+          onTmux={() => agentOnly(detailRow) && void connect(detailRow, { tmux: true })}
+          onSignIn={() => agentOnly(detailRow) && void signIn(detailRow)}
+          onDesktop={() => agentOnly(detailRow) && void openDesktop(detailRow)}
         />
         <Box marginTop={1}>
           <MessageLine message={message} />

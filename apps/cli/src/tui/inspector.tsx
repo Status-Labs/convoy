@@ -27,7 +27,8 @@ const INFO_REFRESH_MS = 30_000;
 const BODY_LINES = 10;
 const INFO_LABELS = ["Tools", "GitHub", "Repos", "Extras"];
 
-type Loadable<T> = { state: "loading" } | { state: "error"; error: string } | { state: "ready"; value: T };
+// "server": servers aren't on Convoy's setup, so there's nothing of Convoy's to read.
+type Loadable<T> = { state: "loading" } | { state: "server" } | { state: "error"; error: string } | { state: "ready"; value: T };
 
 export interface InspectorProps {
   row: Row | undefined;
@@ -59,6 +60,7 @@ export function Inspector({ row, providerLabel, now, snapshots, width }: Inspect
 
   useEffect(() => {
     if (!settledIp) return;
+    if (vm?.kind === "server") return setInfo({ state: "server" });
     let cancelled = false;
     const load = () =>
       vmInfo(settledIp).then(
@@ -75,7 +77,7 @@ export function Inspector({ row, providerLabel, now, snapshots, width }: Inspect
 
   useEffect(() => {
     if (!settledIp) return;
-    return streamMetrics(settledIp, (sample) => setSamples((c) => [...c.slice(-(HISTORY - 1)), sample]), () => {});
+    return streamMetrics(settledIp, (sample) => setSamples((c) => [...c.slice(-(HISTORY - 1)), sample]), () => {}, vm?.sshUser);
   }, [settledIp]);
 
   if (!row) return <Text dimColor>Nothing selected.</Text>;
@@ -290,6 +292,7 @@ function InfoFields({ info }: { info: Loadable<VmInfo> }) {
       </>
     );
   }
+  if (info.state === "server") return <Text dimColor>A server: what's on it comes from its own OS config, not Convoy.</Text>;
   if (info.state === "error") return <Text color="red">Couldn't read the VM: {info.error}</Text>;
   const { tools, desktop, tailscale, github, repos, setup } = info.value;
   return (
