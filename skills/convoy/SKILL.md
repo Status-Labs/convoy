@@ -54,6 +54,7 @@ convoy delete convoy-fix-login --yes
   - `name`, `id`, `status` (`running`, `asleep`, `stopped`, `provisioning` or `error`)
   - `region`, `publicIp` (null while asleep), `project` (null if none)
   - `spec.size`, `spec.vcpus`, `spec.ramGb`
+  - `kind` (`server` for servers, absent for agent VMs) and `sshUser` (a server's login user). Agent-only commands such as `login`, `clone` and `update` refuse servers
   - `hourlyRate` and `monthToDateCost` (USD), and `createdAt`
 
   There's no command for a single VM: filter the list by `name`.

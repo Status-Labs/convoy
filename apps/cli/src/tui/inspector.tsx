@@ -120,14 +120,14 @@ export function Inspector({ row, providerLabel, now, snapshots, width }: Inspect
             ) : row.autosleep ? (
               `after ${formatMinutes(row.autosleep)} idle`
             ) : (
-              <Text dimColor>no auto-sleep (a turns it on)</Text>
+              <Text dimColor>{vm.kind === "server" ? "servers never sleep" : "no auto-sleep (a turns it on)"}</Text>
             )}
           </Field>
           <Field label="Snaps">
             {snapshots === null ? (
               <Text dimColor>…</Text>
             ) : snapshots.length === 0 ? (
-              <Text dimColor>{vm.status === "running" ? "none (b takes one)" : "none"}</Text>
+              <Text dimColor>{vm.status === "running" && vm.kind !== "server" ? "none (b takes one)" : "none"}</Text>
             ) : (
               <Text>
                 {snapshots.length} · {formatCost(snapshots.reduce((s, x) => s + (x.monthly ?? 0), 0))}/mo{" "}

@@ -62,7 +62,7 @@ import {
   waitForCloudInit,
   waitForServerBoot,
 } from "./ssh";
-import { installNixos } from "./nixos";
+import { checkNixosInstall, installNixos } from "./nixos";
 import { runTui } from "./tui/run";
 import { DEMO, cloudConfig, seedDemoSettings } from "./demo";
 import { syncEnvFile } from "./env-file";
@@ -277,10 +277,12 @@ async function createServer(
   if (!opts.sshUser) throw new Error("Pass --ssh-user <name> (the server's login user).");
   if (opts.nixos && !opts.wait) throw new Error("--nixos waits for the server to boot; drop --no-wait.");
   if (opts.nixosExtraFiles && !opts.nixos) throw new Error("--nixos-extra-files goes with --nixos.");
+  if (opts.nixos) checkNixosInstall(opts.nixos, opts.nixosExtraFiles);
   const target = cloud();
   const created = await target.vms.launchServer({
     sshPublicKey,
     sshUser: opts.sshUser,
+    replaceOs: Boolean(opts.nixos),
     project: selectedProject,
     name: opts.name,
     region: opts.region,
@@ -304,7 +306,7 @@ async function createServer(
     if (code !== 0) {
       throw new Error(`nixos-anywhere failed (exit ${code}). The server still exists; fix the problem and run it again, or: ${CLI} delete ${vm.name}`);
     }
-    await waitForServerBoot(vm.publicIp!, opts.sshUser, { onPhase: () => log("  rebooting into NixOS...") });
+    await waitForServerBoot(vm.publicIp!, opts.sshUser, { loginOnly: true, onPhase: () => log("  rebooting into NixOS...") });
   }
   log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}\n  ${sshCommand(vm.publicIp!, opts.sshUser)}`);
   if (opts.json) return printJson({ ...result, status: "ready", publicIp: vm.publicIp, ssh: sshCommand(vm.publicIp!, opts.sshUser), nixos: opts.nixos ?? null });
@@ -618,6 +620,7 @@ program
   .option("-y, --yes", "skip confirmation")
   .action(async (idOrName: string, opts) => {
     const { vm, cloud } = await fleet().findVm(idOrName);
+    assertAgentVm(vm, "sleep");
     const kind = cloud.vms.provider.sleepKind;
     if (kind === "snapshot") {
       console.warn(
@@ -641,9 +644,10 @@ program
     const woken = await cloud.vms.wake(vm, readFileSync(expandHome(opts.sshKey), "utf8"));
     forgetHostKey(woken.publicIp!);
     console.log(`  public IP: ${woken.publicIp}`);
-    await waitForCloudInit(woken.publicIp!);
+    if (vm.kind === "server") await waitForServerBoot(woken.publicIp!, vm.sshUser!, { loginOnly: true });
+    else await waitForCloudInit(woken.publicIp!);
     console.log(`Ready. Connect with: ${CLI} ssh ${vm.name}`);
-    await printUpdateHint(vm.name, woken.publicIp!);
+    if (vm.kind !== "server") await printUpdateHint(vm.name, woken.publicIp!);
   });
 
 program
@@ -704,6 +708,7 @@ program
   .option("-y, --yes", "skip confirmation")
   .action(async (idOrName: string, opts) => {
     const { vm, cloud } = await fleet().findVm(idOrName);
+    assertAgentVm(vm, "snapshotting");
     console.warn(
       (opts.live ? "" : `${vm.name} will be shut down for a few minutes while its disk is copied, then started again. `) +
         "The snapshot includes everything on the disk, including signed-in credentials and API keys; " +
@@ -775,7 +780,7 @@ program
       for (const s of snapshots) console.log(`  ${s.name} (${s.sizeGb} GB${s.monthly === null ? "" : `, ${formatCost(s.monthly)}/mo`})`);
     }
     if (!opts.yes && !(await confirm(`Delete ${vm.name} (${vm.id}) on ${cloud.label}${snapshots.length > 0 ? ` and ${plural(snapshots.length, "snapshot")}` : ""}?`))) return;
-    if (vm.status === "running" && vm.publicIp) await leaveTailnet(vm.publicIp);
+    if (vm.status === "running" && vm.publicIp && !isServer(vm)) await leaveTailnet(vm.publicIp);
     await cloud.vms.provider.deleteVm(vm.id);
     if (vm.publicIp) forgetHostKey(vm.publicIp);
     const failed = await fleet().deleteSnapshots(snapshots);

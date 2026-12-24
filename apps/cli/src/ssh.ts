@@ -46,12 +46,6 @@ function sshArgs(ip: string, extra: string[] = [], user: string = VM_USER): stri
   ];
 }
 
-/** Where Convoy keeps VMs' SSH host keys (not ~/.ssh/known_hosts, since IPs get recycled). */
-export function knownHostsPath(): string {
-  configDir();
-  return KNOWN_HOSTS;
-}
-
 function run(args: string[], stdio: "inherit" | "ignore"): Promise<number> {
   if (DEMO) return stdio === "inherit" ? demoInteractive("connect to the VM over SSH") : Promise.resolve(0);
   return new Promise((resolve) => {
@@ -361,13 +355,15 @@ const SETUP_CHECK = [
   "exit 0",
 ].join("\n");
 
-function capture(args: string[]): Promise<{ code: number; stdout: string }> {
+function capture(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     let stdout = "";
-    const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "ignore"] });
+    let stderr = "";
+    const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", (chunk) => (stdout += chunk));
-    child.on("exit", (code) => resolve({ code: code ?? 1, stdout: stdout.trim() }));
-    child.on("error", () => resolve({ code: 1, stdout: "" }));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.on("exit", (code) => resolve({ code: code ?? 1, stdout: stdout.trim(), stderr: stderr.trim() }));
+    child.on("error", (err) => resolve({ code: 1, stdout: "", stderr: err.message }));
   });
 }
 
@@ -403,26 +399,34 @@ export async function waitForCloudInit(
 /**
  * Waits for a new server's first boot (see servers.ts): sshd up as its login user and
  * cloud-init done. Servers run no Convoy setup, so there's nothing else to wait for.
+ * loginOnly skips cloud-init's status: past first boot the OS is the user's own, and its
+ * cloud-init (if any) isn't ours to judge. onPhase is called once, if it isn't up yet.
  */
 export async function waitForServerBoot(
   ip: string,
   user: string,
-  { timeoutMs = 10 * 60_000, onPhase = (_phase: string) => {} } = {},
+  { timeoutMs = 10 * 60_000, loginOnly = false, onPhase = (_phase: string) => {} } = {},
 ): Promise<void> {
+  if (DEMO) return;
   const deadline = Date.now() + timeoutMs;
+  let waiting = false;
+  let lastError = "";
   while (Date.now() < deadline) {
     // 0 done, 2 done with warnings; 255 means ssh couldn't connect yet.
-    const { code } = await capture([
+    const { code, stderr } = await capture([
       ...sshArgs(ip, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"], user),
-      // Without cloud-init (e.g. after NixOS is installed), being able to log in is enough.
-      "command -v cloud-init >/dev/null || exit 0; cloud-init status --wait >/dev/null 2>&1; s=$?; [ $s -eq 2 ] && exit 0; exit $s",
+      loginOnly
+        ? "exit 0"
+        : "command -v cloud-init >/dev/null || exit 0; cloud-init status --wait >/dev/null 2>&1; s=$?; [ $s -eq 2 ] && exit 0; exit $s",
     ]);
     if (code === 0) return;
     if (code !== 255) throw new Error(`first boot failed (cloud-init exit ${code}); see /var/log/cloud-init-output.log on the VM`);
-    onPhase("booting");
+    lastError = stderr.split("\n").at(-1)!.trim();
+    if (!waiting) onPhase("booting");
+    waiting = true;
     await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
-  throw new Error("timed out waiting for the server to boot");
+  throw new Error(`timed out waiting for the server to boot${lastError ? ` (last SSH error: ${lastError})` : ""}`);
 }
 
 export function forgetHostKey(ip: string): void {

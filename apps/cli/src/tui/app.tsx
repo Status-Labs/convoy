@@ -50,6 +50,7 @@ import {
   runInteractive,
   updateVm,
   waitForCloudInit,
+  waitForServerBoot,
 } from "../ssh";
 import { Detail } from "./detail";
 import { Help } from "./help";
@@ -368,7 +369,8 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
       // A new IP may have belonged to another machine before.
       forgetHostKey(woken.publicIp!);
       setStep(vm.name, "starting up");
-      await waitForCloudInit(woken.publicIp!);
+      if (vm.kind === "server") await waitForServerBoot(woken.publicIp!, vm.sshUser!, { loginOnly: true });
+      else await waitForCloudInit(woken.publicIp!);
       setMessage({ text: `${vm.name} is awake at ${woken.publicIp}. Press enter to connect.`, tone: "success" });
     } catch (err) {
       setMessage({ text: `Couldn't wake ${vm.name}: ${errorText(err)}`, tone: "error" });
@@ -612,7 +614,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
     const id = row.id!;
     setDeleting((current) => new Set(current).add(id));
     try {
-      if (row.vm?.status === "running" && row.vm.publicIp) await leaveTailnet(row.vm.publicIp);
+      if (row.vm?.status === "running" && row.vm.publicIp && row.vm.kind !== "server") await leaveTailnet(row.vm.publicIp);
       await fleet.cloud(row.vm?.provider ?? row.job!.provider).vms.provider.deleteVm(id);
       if (row.vm?.publicIp) forgetHostKey(row.vm.publicIp);
       setJobs(({ [row.name]: _, ...rest }) => rest);

@@ -18,17 +18,23 @@ This:
    [nixos-anywhere](https://github.com/nix-community/nixos-anywhere). **This wipes the stock OS.**
    It uses `nixos-anywhere` from your `PATH`, or runs it with Nix, and takes about 5 minutes.
 
-Without `--nixos`, you get a bare Ubuntu server to set up however you like.
+Without `--nixos`, you get an Ubuntu server to set up however you like. First boot also gives it
+a firewall (`ufw`: only SSH, HTTP, HTTPS and HTTP/3 get in), `fail2ban`, and Docker ports bound to
+localhost by default. With `--nixos`, all of that is up to your NixOS config.
 
 ## Options
 | Option | What it does |
 | --- | --- |
 | `--server` | Create a server instead of an agent VM (implied by `--nixos`) |
-| `--ssh-user <name>` | The login user, by default your local user name. Use the same name as an admin in the server's OS config, so `convoy ssh` works before and after the install |
+| `--ssh-user <name>` | The login user, by default your local user name (not `root`). Use the same name as an admin in the server's OS config, so `convoy ssh` works before and after the install |
 | `--nixos <flake>#<host>` | Install this NixOS host once the server boots |
 | `--nixos-extra-files <dir>` | Copy these files onto the new system. For example, a pre-made `etc/ssh/ssh_host_ed25519_key`, so secrets encrypted for that key (sops-nix, agenix) work on first boot |
 
 `--tools`, `--api-keys`, `--tailscale`, `--desktop` and `--snapshot` are for agent VMs only.
+
+If your NixOS config enables cloud-init (common on DigitalOcean, for the network settings), also set
+`services.cloud-init.settings.ssh_deletekeys = false`. Otherwise cloud-init replaces the SSH host
+keys on first boot, including any you passed with `--nixos-extra-files`.
 
 ## How servers differ from agent VMs
 - **They never sleep.** On DigitalOcean, waking makes a new droplet with a new IP, which would
@@ -41,8 +47,8 @@ Without `--nixos`, you get a bare Ubuntu server to set up however you like.
 - **These still work:** `ssh` (as `--ssh-user`), `ssh <server> -- <command>`, `forward`,
   `delete`, `list`, costs and live metrics.
 - **Firewall:** on AWS, servers get the `convoy-web` security group (SSH, HTTP, HTTPS and
-  HTTP/3) instead of SSH only. On DigitalOcean there's no cloud firewall; the server's own
-  firewall applies.
+  HTTP/3) instead of SSH only. On DigitalOcean there's no cloud firewall, only the server's own:
+  `ufw` on Ubuntu, or whatever your NixOS config sets (NixOS's firewall is on by default).
 
 Servers are tagged `convoy-kind:server` and `convoy-ssh-user:<name>` (on AWS: `convoy-kind=server`
 and `convoy-ssh-user`), so any machine running Convoy sees them the same way. `convoy list --json`

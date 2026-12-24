@@ -145,9 +145,13 @@ export function Detail({ vm, providerLabel, now, onBack, onConnect, onTmux, onSi
 
       <Box marginTop={1} gap={2}>
         <Key k="⏎" label="connect" />
-        <Key k="t" label="tmux" />
-        <Key k="l" label="sign in" />
-        <Key k="g" label="desktop" />
+        {vm.kind !== "server" && (
+          <>
+            <Key k="t" label="tmux" />
+            <Key k="l" label="sign in" />
+            <Key k="g" label="desktop" />
+          </>
+        )}
         <Key k="esc" label="back" />
       </Box>
     </Box>

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { buildCloudInit, buildRestoreCloudInit, buildWakeCloudInit } from "./cloud-init";
 import { VM_NAME_PREFIX } from "./providers";
-import { assertAgentVm, assertSshUser, buildServerCloudInit } from "./servers";
+import { assertAgentVm, buildServerCloudInit } from "./servers";
 import type { ToolId } from "./tools";
 import type { Snapshot, Vm, VmProvider } from "./types";
 
@@ -40,13 +40,12 @@ export class AgentVms {
     });
   }
 
-  /** Launches a server: a login user only, for its own OS config to take over (see servers.ts). */
-  launchServer(options: { sshPublicKey: string; sshUser: string; name?: string; project?: string; region?: string; size?: string; image?: string }): Promise<Vm> {
-    assertSshUser(options.sshUser);
+  /** Launches a server (see servers.ts). replaceOs: the stock OS is about to be wiped, e.g. by NixOS. */
+  launchServer(options: { sshPublicKey: string; sshUser: string; replaceOs?: boolean; name?: string; project?: string; region?: string; size?: string; image?: string }): Promise<Vm> {
     return this.provider.createVm({
       name: options.name ?? newVmName(),
       project: options.project,
-      userData: buildServerCloudInit(options.sshPublicKey, options.sshUser),
+      userData: buildServerCloudInit(options.sshPublicKey, options.sshUser, { replaceOs: options.replaceOs }),
       region: options.region,
       size: options.size,
       image: options.image,
