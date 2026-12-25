@@ -61,7 +61,14 @@ export const aws: ProviderDefinition = {
 // Instances we manage carry this tag.
 const TAG = "convoy";
 const PROJECT_TAG = "convoy-project";
-const SECURITY_GROUP = "convoy-ssh";
+// Servers (see servers.ts) carry KIND_TAG=server and the user to SSH in as.
+const KIND_TAG = "convoy-kind";
+const SSH_USER_TAG = "convoy-ssh-user";
+// Agent VMs accept only SSH; servers also serve the web.
+const SECURITY_GROUPS = {
+  agent: { name: "convoy-ssh", description: "convoy: inbound SSH only", tcp: [22], udp: [] as number[] },
+  server: { name: "convoy-web", description: "convoy: inbound SSH, HTTP and HTTPS", tcp: [22, 80, 443], udp: [443] },
+};
 const DEFAULT_IMAGE = "ubuntu-24.04";
 const CANONICAL_OWNER = "099720108477";
 const UBUNTU_24_04_AMIS = "ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*";
@@ -146,7 +153,9 @@ function onDemandUsd(priceList: unknown[] = []): number | null {
 
 function toVm(instance: Instance, region: string, pricing: VmPricing | null): Vm {
   const state = instance.State?.Name ?? "unknown";
+  const tag = (key: string) => instance.Tags?.find((t) => t.Key === key)?.Value;
   return {
+    ...(tag(KIND_TAG) === "server" ? { kind: "server" as const, sshUser: tag(SSH_USER_TAG) } : {}),
     id: vmId(region, instance.InstanceId!),
     name: instance.Tags?.find((t) => t.Key === "Name")?.Value ?? instance.InstanceId!,
     status: STATUS[state] ?? "unknown",
@@ -191,13 +200,14 @@ export class AwsProvider implements VmProvider {
     await this.assertSizeOffered(region, instanceType);
     const [image, securityGroupId] = await Promise.all([
       this.resolveImage(region, request.image ?? this.config.image),
-      this.ensureSecurityGroup(region),
+      this.ensureSecurityGroup(region, request.server ? "server" : "agent"),
     ]);
 
     const tags = [
       { Key: "Name", Value: request.name },
       { Key: TAG, Value: "true" },
       ...(request.project ? [{ Key: PROJECT_TAG, Value: request.project }] : []),
+      ...(request.server ? [{ Key: KIND_TAG, Value: "server" }, { Key: SSH_USER_TAG, Value: request.server.sshUser }] : []),
     ];
     const { Instances } = await this.call(region, (ec2) =>
       ec2.send(
@@ -352,8 +362,10 @@ export class AwsProvider implements VmProvider {
     return { id: latest.ImageId, rootDevice: latest.RootDeviceName ?? "/dev/sda1" };
   }
 
-  // Inbound SSH only. The VM's own firewall (ufw) applies on top of this.
-  private async ensureSecurityGroup(region: string): Promise<string> {
+  // Inbound SSH only for agent VMs; servers also get HTTP and HTTPS. The VM's own firewall
+  // (ufw, or the server OS's) applies on top of this.
+  private async ensureSecurityGroup(region: string, kind: keyof typeof SECURITY_GROUPS): Promise<string> {
+    const group = SECURITY_GROUPS[kind];
     const { Vpcs = [] } = await this.call(region, (ec2) =>
       ec2.send(new DescribeVpcsCommand({ Filters: [{ Name: "is-default", Values: ["true"] }] })),
     );
@@ -366,7 +378,7 @@ export class AwsProvider implements VmProvider {
       ec2.send(
         new DescribeSecurityGroupsCommand({
           Filters: [
-            { Name: "group-name", Values: [SECURITY_GROUP] },
+            { Name: "group-name", Values: [group.name] },
             { Name: "vpc-id", Values: [vpcId] },
           ],
         }),
@@ -377,8 +389,8 @@ export class AwsProvider implements VmProvider {
     const { GroupId } = await this.call(region, (ec2) =>
       ec2.send(
         new CreateSecurityGroupCommand({
-          GroupName: SECURITY_GROUP,
-          Description: "convoy: inbound SSH only",
+          GroupName: group.name,
+          Description: group.description,
           VpcId: vpcId,
           TagSpecifications: [{ ResourceType: "security-group", Tags: [{ Key: TAG, Value: "true" }] }],
         }),
@@ -389,14 +401,15 @@ export class AwsProvider implements VmProvider {
         new AuthorizeSecurityGroupIngressCommand({
           GroupId,
           IpPermissions: [
-            {
-              IpProtocol: "tcp",
-              FromPort: 22,
-              ToPort: 22,
-              IpRanges: [{ CidrIp: "0.0.0.0/0", Description: "ssh" }],
-              Ipv6Ranges: [{ CidrIpv6: "::/0", Description: "ssh" }],
-            },
-          ],
+            ...group.tcp.map((port) => ({ protocol: "tcp", port })),
+            ...group.udp.map((port) => ({ protocol: "udp", port })),
+          ].map(({ protocol, port }) => ({
+            IpProtocol: protocol,
+            FromPort: port,
+            ToPort: port,
+            IpRanges: [{ CidrIp: "0.0.0.0/0", Description: `${protocol} ${port}` }],
+            Ipv6Ranges: [{ CidrIpv6: "::/0", Description: `${protocol} ${port}` }],
+          })),
         }),
       ),
     );

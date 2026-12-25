@@ -35,7 +35,8 @@ export class AutoSleeper {
   }
 
   private async checkOne(vm: FleetVm, limit: number | undefined): Promise<void> {
-    if (!limit || vm.status !== "running" || !vm.publicIp) {
+    // Servers never sleep (see servers.ts), even if a setting names one.
+    if (!limit || vm.status !== "running" || !vm.publicIp || vm.kind === "server") {
       this.idleSince.delete(vm.name);
       return;
     }

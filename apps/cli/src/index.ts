@@ -30,6 +30,8 @@ import {
   type AgentKeys,
   type Cloud,
   type SignInMode,
+  assertAgentVm,
+  isServer,
 } from "@convoy/core";
 import QRCode from "qrcode";
 import { afterSetup } from "./after-setup";
@@ -58,7 +60,9 @@ import {
   runRemote,
   sshCommand,
   waitForCloudInit,
+  waitForServerBoot,
 } from "./ssh";
+import { checkNixosInstall, installNixos } from "./nixos";
 import { runTui } from "./tui/run";
 import { DEMO, cloudConfig, seedDemoSettings } from "./demo";
 import { syncEnvFile } from "./env-file";
@@ -118,10 +122,12 @@ function parsePort(value: string): number {
   return port;
 }
 
-async function vmIp(idOrName: string): Promise<{ name: string; ip: string }> {
+// `agentOnly` names the action when it only makes sense on agent VMs (not servers).
+async function vmIp(idOrName: string, agentOnly?: string): Promise<{ name: string; ip: string; user?: string }> {
   const { vm } = await fleet().findVm(idOrName);
+  if (agentOnly) assertAgentVm(vm, agentOnly);
   if (!vm.publicIp) throw new Error(`${vm.name} has no public IP yet (status ${vm.status})`);
-  return { name: vm.name, ip: vm.publicIp };
+  return { name: vm.name, ip: vm.publicIp, user: vm.sshUser };
 }
 
 /** Tells the user if a VM needs a Convoy update. Best effort: never fails the command. */
@@ -178,6 +184,10 @@ program
   .option("--tailscale", "put the VM on your tailnet for phone access (joins with TAILSCALE_AUTH_KEY, else `login`)")
   .option("--desktop", "install a Linux desktop you open in a browser (`desktop <vm>`); needs 4 GB+ RAM")
   .option("--snapshot <snapshot>", "launch a copy of a snapshot (id or name, see `snapshots`); tools come from it")
+  .option("--server", "a server for your own services instead of an agent VM: no agent setup, never sleeps")
+  .option("--ssh-user <name>", "server only: the login user (match an admin in its OS config)", process.env.USER)
+  .option("--nixos <flake#host>", "server only: install this NixOS host with nixos-anywhere once it boots (wipes the stock OS)")
+  .option("--nixos-extra-files <dir>", "server only: files to copy onto the new NixOS system (e.g. a pre-made SSH host key)")
   .option("--no-wait", "return as soon as the VM is created")
   .option("--json", `${JSON_HELP} (progress goes to stderr)`)
   .action(async (opts) => {
@@ -186,6 +196,8 @@ program
     const sshPublicKey = readFileSync(expandHome(opts.sshKey), "utf8");
     const keys = agentKeysFromEnv();
     const mode: SignInMode = opts.apiKeys ? "api-keys" : "subscription";
+    if (opts.server || opts.nixos) return createServer(opts, sshPublicKey, log);
+    if (opts.nixosExtraFiles) throw new Error("--nixos-extra-files goes with --nixos.");
     if (opts.snapshot) return createFromSnapshot(opts, sshPublicKey, keys, mode, log);
     const tools =
       opts.tools === undefined ? ALL_TOOL_IDS.filter((id) => !missingKey(id, keys, mode))
@@ -250,6 +262,56 @@ program
     }
   });
 
+async function createServer(
+  opts: {
+    name?: string; region?: string; size?: string; image?: string; sshUser?: string; nixos?: string; nixosExtraFiles?: string;
+    tools?: string; apiKeys?: boolean; tailscale?: boolean; desktop?: boolean; snapshot?: string; wait: boolean; json?: boolean;
+  },
+  sshPublicKey: string,
+  log: (...args: unknown[]) => void,
+): Promise<void> {
+  const agentOnly = (["tools", "apiKeys", "tailscale", "desktop", "snapshot"] as const).filter((o) => opts[o] !== undefined && opts[o] !== false);
+  if (agentOnly.length > 0) {
+    throw new Error(`${agentOnly.map((o) => `--${o.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}`).join(", ")} only work for agent VMs, not --server.`);
+  }
+  if (!opts.sshUser) throw new Error("Pass --ssh-user <name> (the server's login user).");
+  if (opts.nixos && !opts.wait) throw new Error("--nixos waits for the server to boot; drop --no-wait.");
+  if (opts.nixosExtraFiles && !opts.nixos) throw new Error("--nixos-extra-files goes with --nixos.");
+  if (opts.nixos) checkNixosInstall(opts.nixos, opts.nixosExtraFiles);
+  const target = cloud();
+  const created = await target.vms.launchServer({
+    sshPublicKey,
+    sshUser: opts.sshUser,
+    replaceOs: Boolean(opts.nixos),
+    project: selectedProject,
+    name: opts.name,
+    region: opts.region,
+    size: opts.size,
+    image: opts.image,
+  });
+  const where = selectedProject ? ` (project ${selectedProject})` : "";
+  log(`Created server ${created.name} (${created.id}) on ${target.label} in ${created.region}${where}`);
+  const result = { name: created.name, id: created.id, provider: target.name, region: created.region, project: selectedProject ?? null, kind: "server", sshUser: opts.sshUser };
+  if (!opts.wait) return opts.json ? printJson({ ...result, status: "creating", publicIp: null }) : undefined;
+
+  const vm = await target.vms.waitForRunning(created.id);
+  forgetHostKey(vm.publicIp!);
+  log(`  public IP: ${vm.publicIp}`);
+  await waitForServerBoot(vm.publicIp!, opts.sshUser, { onPhase: (phase) => log(`  ${phase}...`) });
+  if (opts.nixos) {
+    log(`  installing ${opts.nixos} with nixos-anywhere (this wipes the stock OS; about 5 minutes)...`);
+    const code = await installNixos({ flake: opts.nixos, sshUser: opts.sshUser, ip: vm.publicIp!, extraFiles: opts.nixosExtraFiles, quietStdout: opts.json });
+    // The new system has its own host key.
+    forgetHostKey(vm.publicIp!);
+    if (code !== 0) {
+      throw new Error(`nixos-anywhere failed (exit ${code}). The server still exists; fix the problem and run it again, or: ${CLI} delete ${vm.name}`);
+    }
+    await waitForServerBoot(vm.publicIp!, opts.sshUser, { loginOnly: true, onPhase: () => log("  rebooting into NixOS...") });
+  }
+  log(`Ready. Connect with:\n  ${CLI} ssh ${vm.name}\n  ${sshCommand(vm.publicIp!, opts.sshUser)}`);
+  if (opts.json) return printJson({ ...result, status: "ready", publicIp: vm.publicIp, ssh: sshCommand(vm.publicIp!, opts.sshUser), nixos: opts.nixos ?? null });
+}
+
 async function createFromSnapshot(
   opts: { snapshot: string; name?: string; region?: string; size?: string; wait: boolean; json?: boolean },
   sshPublicKey: string,
@@ -306,6 +368,7 @@ program
         const cost = monthToDateCost(vm);
         return {
           name: vm.name,
+          kind: vm.kind ?? "agent",
           project: vm.project ?? "",
           provider: vm.provider,
           id: vm.id,
@@ -332,17 +395,18 @@ program
     if (!vm.publicIp) throw new Error(`${vm.name} has no public IP yet (status ${vm.status})`);
     if (command.length > 0) {
       if (opts.tmux) throw new Error("--tmux attaches to a session; to run a command in tmux, use: ssh <vm> -- tmux new -d '<command>'");
-      process.exitCode = await runCommand(vm.publicIp, command.join(" "));
+      process.exitCode = await runCommand(vm.publicIp, command.join(" "), vm.sshUser);
       return;
     }
-    process.exitCode = opts.tmux ? await openTmux(vm.publicIp) : await openShell(vm.publicIp);
+    if (opts.tmux) assertAgentVm(vm, "--tmux");
+    process.exitCode = opts.tmux ? await openTmux(vm.publicIp) : await openShell(vm.publicIp, vm.sshUser);
   });
 
 program
   .command("login <vm>")
   .description("Sign in Claude Code and Codex on the VM with your own accounts")
   .action(async (idOrName: string) => {
-    const { ip } = await vmIp(idOrName);
+    const { ip } = await vmIp(idOrName, "signing in agent tools");
     process.exitCode = await runInteractive(ip, SIGN_IN_SCRIPT);
   });
 
@@ -350,7 +414,7 @@ program
   .command("keys <vm>")
   .description("Set up the VM with the API keys, GITHUB_TOKEN and MCP servers in .env (e.g. after changing a key)")
   .action(async (idOrName: string) => {
-    const { name, ip } = await vmIp(idOrName);
+    const { name, ip } = await vmIp(idOrName, "setting up keys");
     const keys = agentKeysFromEnv();
     await installKeys(ip, keys);
     const done = [
@@ -367,7 +431,7 @@ program
   .command("clone <vm> <repo> [dir]")
   .description("Clone a GitHub repo (owner/repo or URL) into the VM's home directory")
   .action(async (idOrName: string, repo: string, dir: string | undefined) => {
-    const { name, ip } = await vmIp(idOrName);
+    const { name, ip } = await vmIp(idOrName, "cloning repos");
     const [result] = await cloneRepos(ip, [{ repo: parseRepo(repo), dir }]);
     if (result?.status === "ok") return console.log(`Cloned ${result.repo} into ~/${dir ?? parseRepo(repo).name} on ${name}.`);
     if (result?.status === "skip") return console.log(`~/${dir ?? parseRepo(repo).name} already exists on ${name}; left it alone.`);
@@ -404,7 +468,7 @@ program
   .command("tailscale <vm>")
   .description("Put a VM on your tailnet with TAILSCALE_AUTH_KEY from .env, installing Tailscale if needed")
   .action(async (idOrName: string) => {
-    const { name, ip } = await vmIp(idOrName);
+    const { name, ip } = await vmIp(idOrName, "`tailscale` (set Tailscale up in its OS config)");
     const authKey = agentKeysFromEnv().tailscale;
     if (!authKey) {
       throw new Error(`No TAILSCALE_AUTH_KEY in .env (see .env.example). Or sign in on the VM: ${CLI} ssh ${name}, then sudo tailscale up --ssh`);
@@ -422,7 +486,7 @@ program
   .option("--phone-off", "stop serving the desktop to your tailnet")
   .option("--no-open", "don't open the browser, just print the address")
   .action(async (idOrName: string, opts) => {
-    const { name, ip } = await vmIp(idOrName);
+    const { name, ip } = await vmIp(idOrName, "`desktop`");
     if (opts.uninstall) {
       console.log(`Removing the desktop from ${name}...`);
       await uninstallDesktop(ip);
@@ -470,8 +534,11 @@ program
     if (idOrName) return void (await updateOne(idOrName, opts));
     const { vms: all, errors } = await fleet().listVms();
     for (const { provider, message } of errors) console.error(`Couldn't list ${provider} VMs: ${message}`);
-    const vms = all.filter((vm) => vm.status === "running" && vm.publicIp && (!selectedProject || vm.project === selectedProject));
-    if (vms.length === 0) return opts.json ? printJson([]) : console.log("No running VMs.");
+    // Servers aren't on Convoy's setup; their OS config is deployed by other means.
+    const vms = all.filter(
+      (vm) => vm.status === "running" && vm.publicIp && !isServer(vm) && (!selectedProject || vm.project === selectedProject),
+    );
+    if (vms.length === 0) return opts.json ? printJson([]) : console.log("No running agent VMs.");
     const checked = await Promise.all(
       vms.map(async (vm) => {
         try {
@@ -516,7 +583,7 @@ program
   });
 
 async function updateOne(idOrName: string, opts: { force?: boolean; reboot?: boolean }): Promise<boolean> {
-  const { name, ip } = await vmIp(idOrName);
+  const { name, ip } = await vmIp(idOrName, "`update` (deploy its OS config instead)");
   const before = await checkUpdate(ip);
   const status = updateStatus(before.version);
   if (status.state === "newer") throw new Error(updateMessage(name, status)!);
@@ -553,6 +620,7 @@ program
   .option("-y, --yes", "skip confirmation")
   .action(async (idOrName: string, opts) => {
     const { vm, cloud } = await fleet().findVm(idOrName);
+    assertAgentVm(vm, "sleep");
     const kind = cloud.vms.provider.sleepKind;
     if (kind === "snapshot") {
       console.warn(
@@ -576,9 +644,10 @@ program
     const woken = await cloud.vms.wake(vm, readFileSync(expandHome(opts.sshKey), "utf8"));
     forgetHostKey(woken.publicIp!);
     console.log(`  public IP: ${woken.publicIp}`);
-    await waitForCloudInit(woken.publicIp!);
+    if (vm.kind === "server") await waitForServerBoot(woken.publicIp!, vm.sshUser!, { loginOnly: true });
+    else await waitForCloudInit(woken.publicIp!);
     console.log(`Ready. Connect with: ${CLI} ssh ${vm.name}`);
-    await printUpdateHint(vm.name, woken.publicIp!);
+    if (vm.kind !== "server") await printUpdateHint(vm.name, woken.publicIp!);
   });
 
 program
@@ -597,6 +666,7 @@ program
     if (vmArg === "watch") return watchAutosleep();
     const { vm, cloud } = await fleet().findVm(vmArg);
     const minutes = after === undefined ? DEFAULT_AUTOSLEEP_MINUTES : parseIdleMinutes(after);
+    if (minutes !== null) assertAgentVm(vm, "auto-sleep");
     if (minutes !== null && !cloud.vms.provider.sleepKind) throw new Error(`Sleep isn't supported on ${cloud.label} yet.`);
     saveAutosleep(vm.name, minutes);
     if (minutes === null) return console.log(`${vm.name} won't auto-sleep.`);
@@ -638,6 +708,7 @@ program
   .option("-y, --yes", "skip confirmation")
   .action(async (idOrName: string, opts) => {
     const { vm, cloud } = await fleet().findVm(idOrName);
+    assertAgentVm(vm, "snapshotting");
     console.warn(
       (opts.live ? "" : `${vm.name} will be shut down for a few minutes while its disk is copied, then started again. `) +
         "The snapshot includes everything on the disk, including signed-in credentials and API keys; " +
@@ -709,7 +780,7 @@ program
       for (const s of snapshots) console.log(`  ${s.name} (${s.sizeGb} GB${s.monthly === null ? "" : `, ${formatCost(s.monthly)}/mo`})`);
     }
     if (!opts.yes && !(await confirm(`Delete ${vm.name} (${vm.id}) on ${cloud.label}${snapshots.length > 0 ? ` and ${plural(snapshots.length, "snapshot")}` : ""}?`))) return;
-    if (vm.status === "running" && vm.publicIp) await leaveTailnet(vm.publicIp);
+    if (vm.status === "running" && vm.publicIp && !isServer(vm)) await leaveTailnet(vm.publicIp);
     await cloud.vms.provider.deleteVm(vm.id);
     if (vm.publicIp) forgetHostKey(vm.publicIp);
     const failed = await fleet().deleteSnapshots(snapshots);
@@ -723,11 +794,11 @@ program
   .command("forward <vm> <port> [localPort]")
   .description("Reach a port on the VM at localhost over SSH, without opening it to the internet")
   .action(async (idOrName: string, port: string, localPort: string | undefined) => {
-    const { name, ip } = await vmIp(idOrName);
+    const { name, ip, user } = await vmIp(idOrName);
     const remote = parsePort(port);
     const local = localPort ? parsePort(localPort) : remote;
     console.log(`Forwarding http://localhost:${local} -> ${name}:${remote}. Press Ctrl+C to stop.`);
-    process.exitCode = await forwardPort(ip, local, remote);
+    process.exitCode = await forwardPort(ip, local, remote, user);
   });
 
 program
@@ -735,7 +806,7 @@ program
   .description("Open a TCP port on the VM to the whole internet (prefer `forward`)")
   .option("-y, --yes", "skip confirmation")
   .action(async (idOrName: string, port: string, opts) => {
-    const { name, ip } = await vmIp(idOrName);
+    const { name, ip } = await vmIp(idOrName, "`expose` (open ports in its OS config)");
     const p = parsePort(port);
     console.warn(
       [
@@ -757,7 +828,7 @@ program
   .command("unexpose <vm> <port>")
   .description("Close a port opened with `expose`")
   .action(async (idOrName: string, port: string) => {
-    const { ip } = await vmIp(idOrName);
+    const { ip } = await vmIp(idOrName, "`unexpose`");
     process.exitCode = await runRemote(ip, `sudo convoy-firewall unexpose ${parsePort(port)}`);
   });
 
@@ -765,7 +836,7 @@ program
   .command("firewall <vm>")
   .description("Show exposed ports and firewall rules on a VM")
   .action(async (idOrName: string) => {
-    const { ip } = await vmIp(idOrName);
+    const { ip } = await vmIp(idOrName, "`firewall`");
     process.exitCode = await runRemote(ip, "sudo convoy-firewall status");
   });
 

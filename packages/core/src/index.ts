@@ -15,3 +15,4 @@ export * from "./metrics";
 export * from "./vm-info";
 export * from "./idle";
 export * from "./vm-updates";
+export * from "./servers";

@@ -92,6 +92,7 @@ export function rowStatus(row: Row): string {
     case "running": {
       // The update flag goes first, so a narrow column cuts auto-sleep rather than it.
       const flag = row.update?.status.state === "security" ? " ↑ security" : needsUpdate(row) ? " ↑ update" : "";
+      if (row.vm.kind === "server") return "running · server";
       return `running${flag}${row.autosleep ? ` zz ${formatMinutes(row.autosleep)}` : ""}`;
     }
     case "asleep":

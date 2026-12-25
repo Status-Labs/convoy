@@ -251,6 +251,7 @@ export class DemoProvider implements VmProvider {
     await sleep(600);
     const vm = runningVm(request.name, request.size ?? "s-2vcpu-4gb", request.region ?? "nyc3", request.project ?? null, new Date().toISOString());
     Object.assign(vm, { status: "provisioning", providerStatus: "new", publicIp: null, readyAt: Date.now() + 6_000 });
+    if (request.server) Object.assign(vm, { kind: "server", sshUser: request.server.sshUser });
     this.vms.push(vm);
     return { ...vm };
   }

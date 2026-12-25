@@ -35,13 +35,14 @@ import { CLI } from "./install";
 // VMs get recycled IPs, so keep their host keys out of ~/.ssh/known_hosts.
 const KNOWN_HOSTS = join(CONFIG_DIR, "known_hosts");
 
-function sshArgs(ip: string, extra: string[] = []): string[] {
+// `user` is the VM's login: Convoy's agent user, or a server's own (Vm.sshUser).
+function sshArgs(ip: string, extra: string[] = [], user: string = VM_USER): string[] {
   configDir();
   return [
     "-o", "StrictHostKeyChecking=accept-new",
     "-o", `UserKnownHostsFile=${KNOWN_HOSTS}`,
     ...extra,
-    `${VM_USER}@${ip}`,
+    `${user}@${ip}`,
   ];
 }
 
@@ -54,12 +55,12 @@ function run(args: string[], stdio: "inherit" | "ignore"): Promise<number> {
   });
 }
 
-export function sshCommand(ip: string): string {
-  return `ssh -o UserKnownHostsFile=${KNOWN_HOSTS} ${VM_USER}@${ip}`;
+export function sshCommand(ip: string, user: string = VM_USER): string {
+  return `ssh -o UserKnownHostsFile=${KNOWN_HOSTS} ${user}@${ip}`;
 }
 
-export function openShell(ip: string): Promise<number> {
-  return run(sshArgs(ip), "inherit");
+export function openShell(ip: string, user?: string): Promise<number> {
+  return run(sshArgs(ip, [], user), "inherit");
 }
 
 /** The tmux session `t` attaches to; created on first use. */
@@ -72,12 +73,12 @@ export function openTmux(ip: string): Promise<number> {
 }
 
 /** Runs a command on the VM, streaming its output, and returns its exit code (255 if SSH fails). */
-export function runCommand(ip: string, command: string): Promise<number> {
+export function runCommand(ip: string, command: string, user?: string): Promise<number> {
   if (DEMO) {
     console.error(`Demo mode: this would run \`${command}\` on the VM. There's no real VM here.`);
     return Promise.resolve(0);
   }
-  return run([...sshArgs(ip), command], "inherit");
+  return run([...sshArgs(ip, [], user), command], "inherit");
 }
 
 export function runRemote(ip: string, command: string): Promise<number> {
@@ -149,9 +150,9 @@ export function runInteractive(ip: string, script: string): Promise<number> {
 
 // Tunnels localhost:<localPort> to <remotePort> on the VM until interrupted.
 // Nothing is opened on the VM's firewall.
-export function forwardPort(ip: string, localPort: number, remotePort: number): Promise<number> {
+export function forwardPort(ip: string, localPort: number, remotePort: number, user?: string): Promise<number> {
   return run(
-    [...sshArgs(ip, ["-N", "-o", "ExitOnForwardFailure=yes", "-L", `${localPort}:localhost:${remotePort}`])],
+    [...sshArgs(ip, ["-N", "-o", "ExitOnForwardFailure=yes", "-L", `${localPort}:localhost:${remotePort}`], user)],
     "inherit",
   );
 }
@@ -295,6 +296,7 @@ export function streamMetrics(
   ip: string,
   onSample: (sample: MetricsSample) => void,
   onStatus: (status: "connecting" | "live" | "reconnecting") => void = () => {},
+  user?: string,
 ): () => void {
   if (DEMO) return demoStreamMetrics(ip, onSample, onStatus);
   let stopped = false;
@@ -310,7 +312,7 @@ export function streamMetrics(
       onStatus("live");
       onSample(sample);
     });
-    const current = spawn("ssh", [...sshArgs(ip, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10"]), "sh -s"], {
+    const current = spawn("ssh", [...sshArgs(ip, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10"], user), "sh -s"], {
       stdio: ["pipe", "pipe", "ignore"],
     });
     child = current;
@@ -353,13 +355,15 @@ const SETUP_CHECK = [
   "exit 0",
 ].join("\n");
 
-function capture(args: string[]): Promise<{ code: number; stdout: string }> {
+function capture(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
     let stdout = "";
-    const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "ignore"] });
+    let stderr = "";
+    const child = spawn("ssh", args, { stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", (chunk) => (stdout += chunk));
-    child.on("exit", (code) => resolve({ code: code ?? 1, stdout: stdout.trim() }));
-    child.on("error", () => resolve({ code: 1, stdout: "" }));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    child.on("exit", (code) => resolve({ code: code ?? 1, stdout: stdout.trim(), stderr: stderr.trim() }));
+    child.on("error", (err) => resolve({ code: 1, stdout: "", stderr: err.message }));
   });
 }
 
@@ -390,6 +394,39 @@ export async function waitForCloudInit(
     await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
   throw new Error("timed out waiting for setup to finish");
+}
+
+/**
+ * Waits for a new server's first boot (see servers.ts): sshd up as its login user and
+ * cloud-init done. Servers run no Convoy setup, so there's nothing else to wait for.
+ * loginOnly skips cloud-init's status: past first boot the OS is the user's own, and its
+ * cloud-init (if any) isn't ours to judge. onPhase is called once, if it isn't up yet.
+ */
+export async function waitForServerBoot(
+  ip: string,
+  user: string,
+  { timeoutMs = 10 * 60_000, loginOnly = false, onPhase = (_phase: string) => {} } = {},
+): Promise<void> {
+  if (DEMO) return;
+  const deadline = Date.now() + timeoutMs;
+  let waiting = false;
+  let lastError = "";
+  while (Date.now() < deadline) {
+    // 0 done, 2 done with warnings; 255 means ssh couldn't connect yet.
+    const { code, stderr } = await capture([
+      ...sshArgs(ip, ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"], user),
+      loginOnly
+        ? "exit 0"
+        : "command -v cloud-init >/dev/null || exit 0; cloud-init status --wait >/dev/null 2>&1; s=$?; [ $s -eq 2 ] && exit 0; exit $s",
+    ]);
+    if (code === 0) return;
+    if (code !== 255) throw new Error(`first boot failed (cloud-init exit ${code}); see /var/log/cloud-init-output.log on the VM`);
+    lastError = stderr.split("\n").at(-1)!.trim();
+    if (!waiting) onPhase("booting");
+    waiting = true;
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+  }
+  throw new Error(`timed out waiting for the server to boot${lastError ? ` (last SSH error: ${lastError})` : ""}`);
 }
 
 export function forgetHostKey(ip: string): void {

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { buildCloudInit, buildRestoreCloudInit, buildWakeCloudInit } from "./cloud-init";
 import { VM_NAME_PREFIX } from "./providers";
+import { assertAgentVm, buildServerCloudInit } from "./servers";
 import type { ToolId } from "./tools";
 import type { Snapshot, Vm, VmProvider } from "./types";
 
@@ -39,6 +40,19 @@ export class AgentVms {
     });
   }
 
+  /** Launches a server (see servers.ts). replaceOs: the stock OS is about to be wiped, e.g. by NixOS. */
+  launchServer(options: { sshPublicKey: string; sshUser: string; replaceOs?: boolean; name?: string; project?: string; region?: string; size?: string; image?: string }): Promise<Vm> {
+    return this.provider.createVm({
+      name: options.name ?? newVmName(),
+      project: options.project,
+      userData: buildServerCloudInit(options.sshPublicKey, options.sshUser, { replaceOs: options.replaceOs }),
+      region: options.region,
+      size: options.size,
+      image: options.image,
+      server: { sshUser: options.sshUser },
+    });
+  }
+
   /**
    * Launches a new VM from a snapshot, by default with the snapshot's
    * original size in its region. Its tools, files and sign-ins come from the
@@ -66,6 +80,7 @@ export class AgentVms {
 
   /** Snapshots a running VM and keeps it running. */
   async snapshot(vm: Vm, { live = false, onStep }: { live?: boolean; onStep?: (step: string) => void } = {}): Promise<Snapshot> {
+    assertAgentVm(vm, "snapshotting");
     if (!this.provider.snapshotVm) throw new Error(`Snapshots aren't supported on ${this.provider.name} yet.`);
     if (vm.status !== "running") throw new Error(`${vm.name} is ${vm.status}; only running VMs can be snapshotted.`);
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
@@ -74,6 +89,7 @@ export class AgentVms {
 
   /** Puts a running VM to sleep; see VmProvider.sleepKind. */
   async sleep(vm: Vm, onStep?: (step: string) => void): Promise<void> {
+    assertAgentVm(vm, "sleep");
     if (!this.provider.sleepVm) throw new Error(`Sleeping VMs isn't supported on ${this.provider.name} yet.`);
     if (vm.status !== "running") throw new Error(`${vm.name} is ${vm.status}; only running VMs can sleep.`);
     await this.provider.sleepVm(vm.id, onStep);

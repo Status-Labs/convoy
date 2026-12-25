@@ -39,7 +39,10 @@ function installExtrasScript(tailscale: boolean, desktop: boolean): string {
 // Docker isn't installed by default, but if it is later, published ports
 // bind to localhost unless a host IP is given explicitly. First boot only, so
 // an update never overwrites the user's own Docker settings.
-const DOCKER_DAEMON = `${JSON.stringify({ ip: "127.0.0.1" }, null, 2)}\n`;
+export const DOCKER_DAEMON = `${JSON.stringify({ ip: "127.0.0.1" }, null, 2)}\n`;
+
+// DigitalOcean sets an expiring root password; lock root instead.
+export const ROOT_LOCK = ["bash", "-c", 'usermod -L root && chage -d "$(date +%F)" -M -1 root'];
 
 export function buildCloudInit({ sshPublicKey, tools, tailscale = false, desktop = false }: CloudInitOptions): string {
   const config = {
@@ -100,7 +103,7 @@ export function buildWakeCloudInit(sshPublicKey: string): string {
     ],
     disable_root: true,
     ssh_pwauth: false,
-    runcmd: [["bash", "-c", 'usermod -L root && chage -d "$(date +%F)" -M -1 root']],
+    runcmd: [ROOT_LOCK],
   };
   return `#cloud-config\n${stringify(config, { lineWidth: 0 })}`;
 }
