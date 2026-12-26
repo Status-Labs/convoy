@@ -10,10 +10,11 @@ import {
   hourlyRate,
   monthToDateCost,
   type FleetSnapshot,
+  type FleetVm,
   type MetricsSample,
   type VmInfo,
 } from "@convoy/core";
-import { streamMetrics, vmInfo } from "../ssh";
+import { streamMetrics, watchVmInfo, type StreamStatus } from "../ssh";
 import { percent, sparkline } from "./detail";
 import { fit, Glyph } from "./ui";
 import { rowActivity, rowStatus, rowTone, type Row } from "./vm-list";
@@ -22,7 +23,6 @@ import { rowActivity, rowStatus, rowTone, type Row } from "./vm-list";
 // list doesn't open an SSH connection per row.
 const SETTLE_MS = 400;
 const HISTORY = 16;
-const INFO_REFRESH_MS = 30_000;
 // Setup line + 3 meters + a gap + 5 fields: the most the body shows, so it never changes height.
 const BODY_LINES = 10;
 const INFO_LABELS = ["Tools", "GitHub", "Repos", "Extras"];
@@ -43,7 +43,9 @@ export interface InspectorProps {
 export function Inspector({ row, providerLabel, now, snapshots, width }: InspectorProps) {
   const vm = row?.vm;
   const ip = vm?.status === "running" && !row?.busy ? vm.publicIp : null;
-  const [settledIp, setSettledIp] = useState<string | null>(null);
+  // The whole VM, not just its address: the address must never be used with another VM's user.
+  const [settled, setSettled] = useState<(FleetVm & { publicIp: string }) | null>(null);
+  const [stream, setStream] = useState<StreamStatus>({ state: "connecting" });
   const [info, setInfo] = useState<Loadable<VmInfo>>({ state: "loading" });
   const [samples, setSamples] = useState<MetricsSample[]>([]);
   // What's on the VM changes as setup runs; read it again when that moves on.
@@ -52,33 +54,28 @@ export function Inspector({ row, providerLabel, now, snapshots, width }: Inspect
   useEffect(() => {
     setInfo({ state: "loading" });
     setSamples([]);
-    setSettledIp(null);
-    if (!ip) return;
-    const timer = setTimeout(() => setSettledIp(ip), SETTLE_MS);
+    setStream({ state: "connecting" });
+    setSettled(null);
+    if (!vm || !ip) return;
+    const timer = setTimeout(() => setSettled({ ...vm, publicIp: ip }), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [ip]);
+  }, [vm?.id, ip]);
 
   useEffect(() => {
-    if (!settledIp) return;
-    if (vm?.kind === "server") return setInfo({ state: "server" });
-    let cancelled = false;
-    const load = () =>
-      vmInfo(settledIp).then(
-        (value) => !cancelled && setInfo({ state: "ready", value }),
-        (err: Error) => !cancelled && setInfo((c) => (c.state === "ready" ? c : { state: "error", error: err.message })),
-      );
-    void load();
-    const timer = setInterval(load, INFO_REFRESH_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [settledIp, activity]);
+    // Between selecting another VM and it settling, `settled` is still the last one.
+    if (!settled || settled.id !== vm?.id) return;
+    if (settled.kind === "server") return setInfo({ state: "server" });
+    return watchVmInfo(
+      settled,
+      (value) => setInfo({ state: "ready", value }),
+      (error) => setInfo((c) => (c.state === "ready" ? c : { state: "error", error })),
+    );
+  }, [settled, activity]);
 
   useEffect(() => {
-    if (!settledIp) return;
-    return streamMetrics(settledIp, (sample) => setSamples((c) => [...c.slice(-(HISTORY - 1)), sample]), () => {}, vm?.sshUser);
-  }, [settledIp]);
+    if (!settled) return;
+    return streamMetrics(settled, (sample) => setSamples((c) => [...c.slice(-(HISTORY - 1)), sample]), setStream);
+  }, [settled]);
 
   if (!row) return <Text dimColor>Nothing selected.</Text>;
 
@@ -107,7 +104,7 @@ export function Inspector({ row, providerLabel, now, snapshots, width }: Inspect
       </Text>
 
       <Box marginTop={1} flexDirection="column" height={BODY_LINES} flexShrink={0} overflow="hidden">
-        <Body row={row} ip={ip} settled={settledIp !== null} info={info} samples={samples} width={inner} />
+        <Body row={row} ip={ip} settled={settled !== null} stream={stream} info={info} samples={samples} width={inner} />
       </Box>
 
       {vm ? (
@@ -177,6 +174,7 @@ function Body({
   row,
   ip,
   settled,
+  stream,
   info,
   samples,
   width,
@@ -184,6 +182,7 @@ function Body({
   row: Row;
   ip: string | null;
   settled: boolean;
+  stream: StreamStatus;
   info: Loadable<VmInfo>;
   samples: MetricsSample[];
   width: number;
@@ -208,7 +207,14 @@ function Body({
   return (
     <Box flexDirection="column">
       {row.job && activity ? <Spinner label={`setup: ${activity}`} /> : null}
-      {latest ? (
+      {settled && stream.state === "refused" ? (
+        // The height of the meters it replaces.
+        <Box height={3} overflow="hidden">
+          <Text color="red">
+            Stopped trying (<Text bold>r</Text> retries). Can't log in: {stream.error}
+          </Text>
+        </Box>
+      ) : latest ? (
         <>
           <Meter label="CPU" spark={sparkline(samples.map((s) => s.cpu)).padStart(bar, " ")} value={latest.cpu} />
           <Meter

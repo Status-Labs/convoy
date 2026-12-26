@@ -14,21 +14,21 @@ import {
   SETUP_VERSION,
   updateStatus,
 } from "@convoy/core";
-import { streamMetrics, vmInfo } from "../ssh";
+import { streamMetrics, watchVmInfo, type StreamStatus } from "../ssh";
 import { Key } from "./ui";
 import { CLI } from "../install";
 
 // About a minute and a half of history at one sample every 2s.
 const HISTORY = 48;
 const SPARK = "▁▂▃▄▅▆▇█";
-// Tool versions and setup state change rarely; metrics stream separately.
-const INFO_REFRESH_MS = 30_000;
 
 export interface DetailProps {
   vm: FleetVm;
   providerLabel: string;
   now: Date;
   onBack: () => void;
+  /** Try again after the VM refused our login. */
+  onRetry: () => void;
   onConnect: () => void;
   onTmux: () => void;
   onSignIn: () => void;
@@ -47,43 +47,36 @@ export function percent(used: number, total: number): number {
 }
 
 /** Full-screen view of one VM: what it is, what it costs, what's on it, and live metrics. */
-export function Detail({ vm, providerLabel, now, onBack, onConnect, onTmux, onSignIn, onDesktop }: DetailProps) {
+export function Detail({ vm, providerLabel, now, onBack, onRetry, onConnect, onTmux, onSignIn, onDesktop }: DetailProps) {
   const ip = vm.status === "running" ? vm.publicIp : null;
   const [info, setInfo] = useState<Loadable<VmInfo>>({ state: "loading" });
   const [samples, setSamples] = useState<MetricsSample[]>([]);
-  const [stream, setStream] = useState<"connecting" | "live" | "reconnecting">("connecting");
+  const [stream, setStream] = useState<StreamStatus>({ state: "connecting" });
 
   useEffect(() => {
     if (!ip) return;
-    if (vm?.kind === "server") return setInfo({ state: "server" });
-    let cancelled = false;
-    const load = () =>
-      vmInfo(ip).then(
-        (value) => !cancelled && setInfo({ state: "ready", value }),
-        (err: Error) => !cancelled && setInfo((current) => (current.state === "ready" ? current : { state: "error", error: err.message })),
-      );
-    void load();
-    const timer = setInterval(load, INFO_REFRESH_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
+    if (vm.kind === "server") return setInfo({ state: "server" });
+    return watchVmInfo(
+      { ...vm, publicIp: ip },
+      (value) => setInfo({ state: "ready", value }),
+      (error) => setInfo((current) => (current.state === "ready" ? current : { state: "error", error })),
+    );
   }, [ip]);
 
   useEffect(() => {
     if (!ip) return;
     // Streaming only while this view is open.
     return streamMetrics(
-      ip,
+      { ...vm, publicIp: ip },
       (sample) => setSamples((current) => [...current.slice(-(HISTORY - 1)), sample]),
       setStream,
-      vm.sshUser,
     );
   }, [ip]);
 
   useInput((input, key) => {
     if (key.escape || key.leftArrow || input === "h") return onBack();
     if (!ip) return;
+    if (input === "r") return onRetry();
     if (key.return) return onConnect();
     if (input === "t") return onTmux();
     if (input === "l") return onSignIn();
@@ -152,6 +145,7 @@ export function Detail({ vm, providerLabel, now, onBack, onConnect, onTmux, onSi
             <Key k="g" label="desktop" />
           </>
         )}
+        {ip && stream.state === "refused" ? <Key k="r" label="retry" /> : null}
         <Key k="esc" label="back" />
       </Box>
     </Box>
@@ -229,9 +223,18 @@ function MetricsSection({
 }: {
   samples: MetricsSample[];
   latest: MetricsSample | undefined;
-  stream: "connecting" | "live" | "reconnecting";
+  stream: StreamStatus;
 }) {
-  if (!latest) return <Spinner label={stream === "reconnecting" ? "Metrics: reconnecting…" : "Connecting for live metrics…"} />;
+  // Old numbers would look live, so the refusal replaces them.
+  if (stream.state === "refused") {
+    return (
+      <>
+        <Text color="red">Can't log in: {stream.error}</Text>
+        <Text dimColor>Stopped trying, so the VM doesn't block this computer. Press r to retry.</Text>
+      </>
+    );
+  }
+  if (!latest) return <Spinner label={stream.state === "reconnecting" ? "Metrics: reconnecting…" : "Connecting for live metrics…"} />;
   const mem = percent(latest.memUsed, latest.memTotal);
   const disk = percent(latest.diskUsed, latest.diskTotal);
   return (
@@ -291,7 +294,7 @@ function MetricsSection({
           {"PROCESS".padEnd(28)}
           {"CPU".padStart(7)}
           {"MEM".padStart(10)}
-          {stream === "reconnecting" ? "   (reconnecting…)" : ""}
+          {stream.state === "reconnecting" ? "   (reconnecting…)" : ""}
         </Text>
         {latest.processes.slice(0, 6).map((p) => (
           <Text key={p.pid}>
