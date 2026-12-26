@@ -46,6 +46,8 @@ keys on first boot, including any you passed with `--nixos-extra-files`.
   server's own backups.
 - **These still work:** `ssh` (as `--ssh-user`), `ssh <server> -- <command>`, `forward`,
   `delete`, `list`, costs and live metrics.
+- **Refused logins:** if a server or agent VM refuses your login, the dashboard shows the error and
+  stops trying until you press `r`. `fail2ban` blocks an address after a few refused logins.
 - **Firewall:** on AWS, servers get the `convoy-web` security group (SSH, HTTP, HTTPS and
   HTTP/3) instead of SSH only. On DigitalOcean there's no cloud firewall, only the server's own:
   `ufw` on Ubuntu, or whatever your NixOS config sets (NixOS's firewall is on by default).

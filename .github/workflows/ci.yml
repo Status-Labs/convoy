@@ -20,6 +20,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm test
 
   # Runs `convoy update` twice on a fresh Ubuntu machine: the first run must
   # succeed and the second must change nothing.

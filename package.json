@@ -10,6 +10,7 @@
   "scripts": {
     "cli": "pnpm --silent --filter @status-labs/convoy start",
     "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @status-labs/convoy test",
     "env:sync": "pnpm --silent --filter @status-labs/convoy exec tsx scripts/sync-env.ts"
   },
   "devDependencies": {

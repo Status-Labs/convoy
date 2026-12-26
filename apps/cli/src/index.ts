@@ -32,6 +32,7 @@ import {
   type SignInMode,
   assertAgentVm,
   isServer,
+  loginUser,
 } from "@convoy/core";
 import QRCode from "qrcode";
 import { afterSetup } from "./after-setup";
@@ -123,11 +124,11 @@ function parsePort(value: string): number {
 }
 
 // `agentOnly` names the action when it only makes sense on agent VMs (not servers).
-async function vmIp(idOrName: string, agentOnly?: string): Promise<{ name: string; ip: string; user?: string }> {
+async function vmIp(idOrName: string, agentOnly?: string): Promise<{ name: string; ip: string; user: string }> {
   const { vm } = await fleet().findVm(idOrName);
   if (agentOnly) assertAgentVm(vm, agentOnly);
   if (!vm.publicIp) throw new Error(`${vm.name} has no public IP yet (status ${vm.status})`);
-  return { name: vm.name, ip: vm.publicIp, user: vm.sshUser };
+  return { name: vm.name, ip: vm.publicIp, user: loginUser(vm) };
 }
 
 /** Tells the user if a VM needs a Convoy update. Best effort: never fails the command. */
@@ -395,11 +396,11 @@ program
     if (!vm.publicIp) throw new Error(`${vm.name} has no public IP yet (status ${vm.status})`);
     if (command.length > 0) {
       if (opts.tmux) throw new Error("--tmux attaches to a session; to run a command in tmux, use: ssh <vm> -- tmux new -d '<command>'");
-      process.exitCode = await runCommand(vm.publicIp, command.join(" "), vm.sshUser);
+      process.exitCode = await runCommand(vm.publicIp, command.join(" "), loginUser(vm));
       return;
     }
     if (opts.tmux) assertAgentVm(vm, "--tmux");
-    process.exitCode = opts.tmux ? await openTmux(vm.publicIp) : await openShell(vm.publicIp, vm.sshUser);
+    process.exitCode = opts.tmux ? await openTmux(vm.publicIp) : await openShell(vm.publicIp, loginUser(vm));
   });
 
 program
@@ -640,11 +641,12 @@ program
   .option("--ssh-key <path>", "public key to install", defaultSshKey)
   .action(async (idOrName: string, opts) => {
     const { vm, cloud } = await fleet().findVm(idOrName);
+    const user = loginUser(vm);
     console.log(`Waking ${vm.name}...`);
     const woken = await cloud.vms.wake(vm, readFileSync(expandHome(opts.sshKey), "utf8"));
     forgetHostKey(woken.publicIp!);
     console.log(`  public IP: ${woken.publicIp}`);
-    if (vm.kind === "server") await waitForServerBoot(woken.publicIp!, vm.sshUser!, { loginOnly: true });
+    if (vm.kind === "server") await waitForServerBoot(woken.publicIp!, user, { loginOnly: true });
     else await waitForCloudInit(woken.publicIp!);
     console.log(`Ready. Connect with: ${CLI} ssh ${vm.name}`);
     if (vm.kind !== "server") await printUpdateHint(vm.name, woken.publicIp!);

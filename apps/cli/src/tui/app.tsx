@@ -7,6 +7,7 @@ import {
   DEFAULT_AUTOSLEEP_MINUTES,
   DESKTOP_USER,
   IDLE_CHECK_MS,
+  loginUser,
   formatMinutes,
   formatCost,
   formatRate,
@@ -52,6 +53,7 @@ import {
   waitForCloudInit,
   waitForServerBoot,
 } from "../ssh";
+import { allowLogin } from "../logins";
 import { Detail } from "./detail";
 import { Help } from "./help";
 import { Inspector } from "./inspector";
@@ -208,7 +210,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
     if (!vm.publicIp || vm.kind === "server" || checking.current.has(vm.id)) return;
     checking.current.add(vm.id);
     try {
-      const { version, rebootRequired } = await checkUpdate(vm.publicIp);
+      const { version, rebootRequired } = await checkUpdate(vm.publicIp, { background: true });
       const status = updateStatus(version);
       setUpdates((current) => ({ ...current, [vm.id]: { status, rebootRequired, at: Date.now() } }));
       const text = updateMessage(vm.name, status);
@@ -218,7 +220,8 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
         setMessage((current) => current ?? { text: `${text} Select it and press u.`, tone: status.state === "security" ? "error" : "info" });
       }
     } catch {
-      // Unreachable or still setting up: try again on a later refresh.
+      // Unreachable or still setting up: try again on a later refresh (which won't connect
+      // if the VM refused our login, until the user retries).
     } finally {
       checking.current.delete(vm.id);
     }
@@ -369,7 +372,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
       // A new IP may have belonged to another machine before.
       forgetHostKey(woken.publicIp!);
       setStep(vm.name, "starting up");
-      if (vm.kind === "server") await waitForServerBoot(woken.publicIp!, vm.sshUser!, { loginOnly: true });
+      if (vm.kind === "server") await waitForServerBoot(woken.publicIp!, loginUser(vm), { loginOnly: true });
       else await waitForCloudInit(woken.publicIp!);
       setMessage({ text: `${vm.name} is awake at ${woken.publicIp}. Press enter to connect.`, tone: "success" });
     } catch (err) {
@@ -519,9 +522,15 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
 
   async function connect(row: Row, { tmux = false } = {}) {
     const ip = row.vm?.publicIp;
-    const user = row.vm?.sshUser;
     if (!ip) {
       setMessage({ text: `${row.name} has no IP address yet.`, tone: "info" });
+      return;
+    }
+    let user: string;
+    try {
+      user = loginUser(row.vm!);
+    } catch (err) {
+      setMessage({ text: errorText(err), tone: "error" });
       return;
     }
     await suspendTerminal(async () => {
@@ -694,6 +703,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
       if (input === "p") return setOverlay({ kind: "project" });
       if (input === "r") {
         setMessage(null);
+        allowLogin();
         void refresh();
         return void refreshSnapshots();
       }
@@ -807,6 +817,7 @@ export function App({ fleet, launchPrefs: initialPrefs, sshKeyPath, keys, projec
           providerLabel={providerLabels[detailRow.vm!.provider] ?? detailRow.vm!.provider}
           now={now}
           onBack={() => setDetailName(null)}
+          onRetry={() => allowLogin(detailRow.vm!.publicIp ?? undefined)}
           onConnect={() => void connect(detailRow)}
           onTmux={() => agentOnly(detailRow) && void connect(detailRow, { tmux: true })}
           onSignIn={() => agentOnly(detailRow) && void signIn(detailRow)}

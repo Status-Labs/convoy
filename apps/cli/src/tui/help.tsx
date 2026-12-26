@@ -25,7 +25,7 @@ const GROUPS: { title: string; keys: [string, string][] }[] = [
       ["/", "filter by name"],
       ["p", "switch project"],
       ["i", "inspector on/off"],
-      ["r", "refresh"],
+      ["r", "refresh, retry login"],
     ],
   },
   {

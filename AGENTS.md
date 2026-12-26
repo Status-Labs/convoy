@@ -18,4 +18,4 @@ Convoy: launch isolated cloud VMs preloaded with AI agent tools, with one comman
 ## Commands
 
 - `pnpm install`, then `pnpm cli` for the TUI or `pnpm cli <command>`.
-- `pnpm typecheck` before opening a PR.
+- `pnpm typecheck` and `pnpm test` before opening a PR.

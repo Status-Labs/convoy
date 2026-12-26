@@ -40,7 +40,7 @@ export class AutoSleeper {
       this.idleSince.delete(vm.name);
       return;
     }
-    const { code, stdout, stderr } = await runScript(vm.publicIp, IDLE_CHECK_SCRIPT, { timeoutMs: 30_000 });
+    const { code, stdout, stderr } = await runScript(vm.publicIp, IDLE_CHECK_SCRIPT, { timeoutMs: 30_000, background: true });
     // Can't tell: never sleep a VM we couldn't check.
     if (code !== 0) {
       this.idleSince.delete(vm.name);

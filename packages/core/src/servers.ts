@@ -11,10 +11,17 @@
 
 import { stringify } from "yaml";
 import type { Vm } from "./types";
-import { DOCKER_DAEMON, ROOT_LOCK } from "./cloud-init";
+import { DOCKER_DAEMON, ROOT_LOCK, VM_USER } from "./cloud-init";
 
 export function isServer(vm: Pick<Vm, "kind">): boolean {
   return vm.kind === "server";
+}
+
+/** Who to log in as: Convoy's agent user, or a server's own. Never guesses a server's user. */
+export function loginUser(vm: Pick<Vm, "kind" | "name" | "sshUser">): string {
+  if (!isServer(vm)) return VM_USER;
+  if (!vm.sshUser) throw new Error(`${vm.name} is a server with no convoy-ssh-user tag, so Convoy doesn't know who to log in as.`);
+  return vm.sshUser;
 }
 
 const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;

@@ -36,7 +36,7 @@ Launching a VM costs money with your cloud provider, typically a few cents an ho
 
 To try the TUI without a cloud account, run `pnpm cli --demo`: a pretend cloud with sample VMs (`packages/core/src/providers/demo.ts`). If you change how the TUI looks, retake the README screenshots from it with `apps/cli/scripts/screenshots.sh` (needs tmux and Chrome).
 
-Run `pnpm typecheck` before opening a pull request. If your change affects VMs, say in the PR how you tested it: which cloud, and whether you tried both a new VM and `convoy update` on an existing one.
+Run `pnpm typecheck` and `pnpm test` before opening a pull request. If your change affects VMs, say in the PR how you tested it: which cloud, and whether you tried both a new VM and `convoy update` on an existing one.
 
 ## License
 
